@@ -257,7 +257,7 @@ export default function DashboardPage() {
             <div className="min-h-screen bg-[#050505] text-[#D4AF37] p-8 md:p-12 font-serif">
                 <div className="max-w-7xl mx-auto flex justify-between items-center mb-16 px-4 border-b border-[#333] pb-8">
                     <div>
-                        <h1 className="text-4xl md:text-5xl font-serif text-white tracking-tight">EXECUTIVE <span className="text-[#D4AF37]">DASHBOARD</span></h1>
+                        <h1 className="text-4xl md:text-5xl font-serif text-white tracking-tight">DASBOR <span className="text-[#D4AF37]">EKSEKUTIF</span></h1>
                         <p className="text-gray-500 text-xs tracking-[0.3em] uppercase mt-2 pl-1">RINGKASAN KEUANGAN & OPERASIONAL</p>
                     </div>
                     <LogoutButton />
@@ -329,7 +329,7 @@ export default function DashboardPage() {
                                     >
                                         {/* The Tooltip (Floating Number) */}
                                         <div className="absolute -top-12 left-1/2 transform -translate-x-1/2 bg-[#000] border border-[#D4AF37] text-[#D4AF37] text-[10px] font-bold px-3 py-1 rounded opacity-0 group-hover:opacity-100 transition-all duration-300 translate-y-2 group-hover:translate-y-0 shadow-lg pointer-events-none whitespace-nowrap">
-                                            {h}% Growth
+                                            {h}% Pertumbuhan
                                             {/* Triangle pointer */}
                                             <div className="absolute bottom-[-4px] left-1/2 transform -translate-x-1/2 w-2 h-2 bg-[#000] border-r border-b border-[#D4AF37] rotate-45"></div>
                                         </div>
@@ -338,7 +338,7 @@ export default function DashboardPage() {
                             ))}
                         </div>
                         <div className="flex justify-between px-4 mt-4 text-[10px] text-gray-500 font-mono uppercase tracking-widest">
-                            <span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span><span>Sun</span>
+                            <span>Sen</span><span>Sel</span><span>Rab</span><span>Kam</span><span>Jum</span><span>Sab</span><span>Min</span>
                         </div>
                     </div>
 
@@ -366,7 +366,7 @@ export default function DashboardPage() {
             <div className="flex justify-between items-center mb-12 border-b border-gray-900 pb-6">
                 <div>
                     <h1 className="font-serif text-3xl md:text-4xl text-white mb-1">
-                        Selamat Datang, <span className="text-[#D4AF37] italic">{userData?.nama_lengkap || 'Guest'}</span>
+                        Selamat Datang, <span className="text-[#D4AF37] italic">{userData?.nama_lengkap || 'Tamu'}</span>
                     </h1>
                     <p className="text-gray-500 text-xs tracking-widest uppercase">
                         PAKET AKTIF: <span className="text-white">{subscription?.paket_langganan?.nama_tier || subscription?.tier_id || 'BELUM BERLANGGANAN'}</span>
@@ -388,7 +388,7 @@ export default function DashboardPage() {
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-12">
                         {/* Current Shipment */}
                         <div>
-                            <h2 className="font-serif text-2xl text-white mb-6 flex items-center gap-3"><span className="w-8 h-[1px] bg-[#D4AF37]"></span>Current Shipment</h2>
+                            <h2 className="font-serif text-2xl text-white mb-6 flex items-center gap-3"><span className="w-8 h-[1px] bg-[#D4AF37]"></span>Pengiriman Saat Ini</h2>
                             <div className="bg-[#111] p-8 border border-gray-800 rounded-sm relative overflow-hidden">
                                 <div className="mb-8 mt-4">
                                     {lastShipment?.status !== 'Delivered' ? (
@@ -404,7 +404,7 @@ export default function DashboardPage() {
                                     )}
                                 </div>
                                 <div className="mb-4">
-                                    <p className="text-xs font-bold text-gray-500 tracking-widest uppercase mb-4">PROCESSING STATUS</p>
+                                    <p className="text-xs font-bold text-gray-500 tracking-widest uppercase mb-4">STATUS PEMROSESAN</p>
                                     {/* Stepper Logic with Dots */}
                                     <div className="relative pt-8 pb-6">
                                         <div className="absolute top-8 left-0 w-full h-[2px] bg-gray-800 z-0"></div>
@@ -412,26 +412,26 @@ export default function DashboardPage() {
 
                                         <div className="absolute top-8 left-0 transform -translate-y-1/2 z-10">
                                             <div className="w-4 h-4 rounded-full bg-[#D4AF37] shadow-[0_0_8px_rgba(212,175,55,0.6)]"></div>
-                                            <span className="absolute top-6 left-1/2 -translate-x-1/2 text-[9px] uppercase font-bold text-[#D4AF37]">PACKED</span>
+                                            <span className="absolute top-6 left-1/2 -translate-x-1/2 text-[9px] uppercase font-bold text-[#D4AF37]">DIKEMAS</span>
                                         </div>
 
                                         <div className="absolute top-8 left-1/2 transform -translate-x-1/2 -translate-y-1/2 z-10">
                                             <div className={`w-4 h-4 rounded-full border-2 ${['Shipped', 'Delivered'].includes(lastShipment?.status || '') ? 'bg-[#D4AF37] border-[#D4AF37]' : 'bg-gray-900 border-gray-700'}`}></div>
-                                            <span className="absolute top-6 left-1/2 -translate-x-1/2 text-[9px] uppercase font-bold text-gray-500">SHIPPED</span>
+                                            <span className="absolute top-6 left-1/2 -translate-x-1/2 text-[9px] uppercase font-bold text-gray-500">DIKIRIM</span>
                                         </div>
 
                                         <div className="absolute top-8 right-0 transform -translate-y-1/2 z-10">
                                             <div className={`w-4 h-4 rounded-full border-2 flex items-center justify-center ${lastShipment?.status === 'Delivered' ? 'bg-[#D4AF37] border-[#D4AF37]' : 'bg-gray-900 border-gray-700'}`}>
                                                 {lastShipment?.status === 'Delivered' && <Check className="w-3 h-3 text-black" />}
                                             </div>
-                                            <span className="absolute top-6 right-0 -translate-x-1/2 text-[9px] uppercase font-bold text-gray-500">DELIVERED</span>
+                                            <span className="absolute top-6 right-0 -translate-x-1/2 text-[9px] uppercase font-bold text-gray-500">DITERIMA</span>
                                         </div>
                                     </div>
 
                                     {lastShipment?.stok_kopi && (
                                         <div className="mt-8 text-right">
                                             <Link href={`/story/${lastShipment.stok_kopi.coffee_id}`} className="inline-block border border-[#D4AF37] text-[#D4AF37] px-4 py-2 text-xs font-bold uppercase hover:bg-[#D4AF37] hover:text-black transition-colors">
-                                                READ STORY: {lastShipment.stok_kopi.nama_origin}
+                                                BACA CERITA: {lastShipment.stok_kopi.nama_origin}
                                             </Link>
                                         </div>
                                     )}
@@ -441,7 +441,7 @@ export default function DashboardPage() {
 
                         {/* Tasting Journal */}
                         <div>
-                            <h2 className="font-serif text-2xl text-white mb-6 flex items-center gap-3"><span className="w-8 h-[1px] bg-[#D4AF37]"></span>Tasting Journal</h2>
+                            <h2 className="font-serif text-2xl text-white mb-6 flex items-center gap-3"><span className="w-8 h-[1px] bg-[#D4AF37]"></span>Jurnal Pencicipan</h2>
                             {deliveryToReview && !isReviewSubmitted ? (
                                 <div className="bg-[#1a1a1a] border border-[#D4AF37] p-8 rounded-sm shadow-2xl relative animate-in fade-in">
                                     <div className="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-transparent via-[#D4AF37] to-transparent opacity-50"></div>
@@ -460,8 +460,8 @@ export default function DashboardPage() {
                                 </div>
                             ) : (
                                 <div className="bg-[#111] p-8 border border-gray-800 rounded-sm flex flex-col items-center justify-center text-center h-full min-h-[300px] opacity-50">
-                                    <p className="font-serif text-gray-500 italic mb-2">&quot;Coffee is a language in itself.&quot;</p>
-                                    <div className="mt-8 border border-gray-800 px-6 py-2 rounded-full"><span className="text-[#D4AF37] text-xs font-bold uppercase tracking-widest">ALL JOURNALS UP TO DATE</span></div>
+                                    <p className="font-serif text-gray-500 italic mb-2">&quot;Kopi adalah sebuah bahasa tersendiri.&quot;</p>
+                                    <div className="mt-8 border border-gray-800 px-6 py-2 rounded-full"><span className="text-[#D4AF37] text-xs font-bold uppercase tracking-widest">SEMUA JURNAL TELAH DIPERBARUI</span></div>
                                 </div>
                             )}
                         </div>
@@ -469,7 +469,7 @@ export default function DashboardPage() {
                 ) : (
                     /* --- LEAD / GUEST VIEW --- */
                     <>
-                        <h1 className="font-serif text-3xl mb-8">Your Soul Coffee</h1>
+                        <h1 className="font-serif text-3xl mb-8">Kopi Belahan Jiwa Anda</h1>
                         {perfectMatch ? (
                             <div className="bg-[#1a1a1a] border border-[#D4AF37] rounded-sm overflow-hidden flex flex-col md:flex-row shadow-2xl shadow-[#D4AF37]/5">
                                 <div className="p-8 md:p-12 md:w-2/3 flex flex-col justify-center">
@@ -507,29 +507,29 @@ export default function DashboardPage() {
                         {!isPaused && !isCancelled && (
                             <div id="pricing-section" className="mt-32 mb-16">
                                 <div className="text-center mb-16">
-                                    <span className="text-[#D4AF37] text-xs font-bold tracking-[0.3em] uppercase">MEMBERSHIP PLANS</span>
-                                    <h2 className="font-serif text-4xl mt-3 text-white">Choose Your Voyage</h2>
+                                    <span className="text-[#D4AF37] text-xs font-bold tracking-[0.3em] uppercase">PAKET BERLANGGANAN</span>
+                                    <h2 className="font-serif text-4xl mt-3 text-white">Pilih Perjalanan Anda</h2>
                                 </div>
                                 <div className="grid grid-cols-1 md:grid-cols-3 gap-8 items-start">
                                     {/* TIER 1 */}
                                     <div className="bg-[#111] border border-gray-800 p-8 rounded-sm hover:border-gray-600 transition-colors group relative">
-                                        <h3 className="font-serif text-2xl text-white mb-2">The Weekend Voyager</h3>
-                                        <div className="text-[#D4AF37] font-serif text-3xl mb-6">Rp 189.000<span className="text-sm text-gray-500 font-sans">/mo</span></div>
+                                        <h3 className="font-serif text-2xl text-white mb-2">Penjelajah Akhir Pekan</h3>
+                                        <div className="text-[#D4AF37] font-serif text-3xl mb-6">Rp 189.000<span className="text-sm text-gray-500 font-sans">/bln</span></div>
                                         <Link href="/checkout?tier=tier-1" className="block w-full text-center border border-gray-600 text-gray-300 py-4 uppercase tracking-widest text-xs font-bold hover:border-[#D4AF37] hover:text-[#D4AF37] transition-all">PILIH PAKET INI</Link>
                                     </div>
                                     {/* TIER 2 */}
                                     <div className="bg-[#111] border-2 border-[#D4AF37] p-10 rounded-sm relative transform md:-translate-y-4">
-                                        <div className="absolute top-0 left-1/2 transform -translate-x-1/2 -translate-y-1/2"><span className="bg-[#D4AF37] text-black text-[10px] font-bold px-4 py-1 rounded-full uppercase tracking-widest">MOST POPULAR</span></div>
-                                        <h3 className="font-serif text-3xl text-white mb-2">The Daily Ritual</h3>
-                                        <div className="text-white font-serif text-4xl mb-8">Rp 289.000<span className="text-sm text-gray-500 font-sans">/mo</span></div>
+                                        <div className="absolute top-0 left-1/2 transform -translate-x-1/2 -translate-y-1/2"><span className="bg-[#D4AF37] text-black text-[10px] font-bold px-4 py-1 rounded-full uppercase tracking-widest">PALING POPULER</span></div>
+                                        <h3 className="font-serif text-3xl text-white mb-2">Ritual Harian</h3>
+                                        <div className="text-white font-serif text-4xl mb-8">Rp 289.000<span className="text-sm text-gray-500 font-sans">/bln</span></div>
                                         <Link href="/checkout?tier=tier-2" className="block w-full text-center bg-[#D4AF37] text-black py-5 uppercase tracking-widest text-sm font-bold hover:bg-[#b5952f] transition-all">PILIH PAKET INI</Link>
                                     </div>
                                     {/* TIER 3 */}
                                     <div className="bg-[#111] border border-[#D4AF37]/40 p-8 rounded-sm hover:border-[#D4AF37] transition-colors">
-                                        <h3 className="font-serif text-2xl text-white mb-2">The Curator&apos;s Circle</h3>
-                                        <div className="text-[#D4AF37] font-serif text-3xl mb-6">Rp 450.000<span className="text-sm text-gray-500 font-sans">/mo</span></div>
-                                        <div className="border border-dashed border-[#D4AF37]/50 bg-[#D4AF37]/5 p-4 mb-6 rounded text-center"><p className="text-[#D4AF37] text-[10px] uppercase font-bold tracking-wider mb-1">✨ EXCLUSIVE GIFT</p><p className="text-gray-300 text-xs font-serif italic">Includes &quot;Kawa Daun&quot; Heritage Pack</p></div>
-                                        <Link href="/checkout?tier=tier-3" className="block w-full text-center border border-[#D4AF37] text-[#D4AF37] py-4 uppercase tracking-widest text-xs font-bold hover:bg-[#D4AF37] hover:text-black transition-all">JOIN THE CIRCLE</Link>
+                                        <h3 className="font-serif text-2xl text-white mb-2">Circle Kurator</h3>
+                                        <div className="text-[#D4AF37] font-serif text-3xl mb-6">Rp 450.000<span className="text-sm text-gray-500 font-sans">/bln</span></div>
+                                        <div className="border border-dashed border-[#D4AF37]/50 bg-[#D4AF37]/5 p-4 mb-6 rounded text-center"><p className="text-[#D4AF37] text-[10px] uppercase font-bold tracking-wider mb-1">✨ HADIAH EKSKLUSIF</p><p className="text-gray-300 text-xs font-serif italic">Satu Paket Tradisi &quot;Kawa Daun&quot;</p></div>
+                                        <Link href="/checkout?tier=tier-3" className="block w-full text-center border border-[#D4AF37] text-[#D4AF37] py-4 uppercase tracking-widest text-xs font-bold hover:bg-[#D4AF37] hover:text-black transition-all">GABUNG KE CIRCLE INI</Link>
                                     </div>
                                 </div>
                             </div>

@@ -20,9 +20,9 @@ export default function Home() {
         </div>
 
         <h1 className="font-serif text-5xl md:text-7xl lg:text-8xl leading-tight mb-8 text-white drop-shadow-2xl">
-          Orchestrating the <br />
+          Merangkai <br />
           <span className="text-gold-metallic italic">
-            Archipelago&apos;s Symphony
+            Simfoni Nusantara
           </span>
         </h1>
 
@@ -39,10 +39,17 @@ export default function Home() {
           </Link>
 
           <Link
+            href="/catalog"
+            className="w-full md:w-auto px-10 py-4 bg-white/10 hover:bg-white/20 text-white font-bold text-xs md:text-sm uppercase tracking-[0.15em] transition-all hover:scale-105 rounded-sm backdrop-blur-md border border-white/20"
+          >
+            LIHAT KATALOG
+          </Link>
+
+          <Link
             href="/auth/login"
             className="w-full md:w-auto px-10 py-4 border border-[#D4AF37]/50 hover:border-[#D4AF37] text-[#D4AF37] font-bold text-xs md:text-sm uppercase tracking-[0.15em] transition-all hover:bg-[#D4AF37]/5 rounded-sm"
           >
-            Member Login
+            Masuk Akun
           </Link>
         </div>
 

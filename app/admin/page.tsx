@@ -126,7 +126,7 @@ export default function AdminPage() {
     if (loading) {
         return (
             <div className="min-h-screen bg-[#0a0a0a] flex items-center justify-center text-[#D4AF37]">
-                <RefreshCw className="animate-spin mr-2" /> VERIFYING ADMIN ACCESS...
+                <RefreshCw className="animate-spin mr-2" /> MEMVERIFIKASI AKSES ADMIN...
             </div>
         );
     }
@@ -151,7 +151,7 @@ export default function AdminPage() {
                         onClick={fetchOrders}
                         className="flex items-center gap-2 text-xs uppercase tracking-widest text-[#D4AF37] hover:text-white transition-colors"
                     >
-                        <RefreshCw size={14} /> REFRESH DATA
+                        <RefreshCw size={14} /> PERBARUI DATA
                     </button>
 
                     <div className="h-4 w-[1px] bg-gray-700 mx-2"></div>
@@ -208,7 +208,7 @@ export default function AdminPage() {
 
                                                 {/* CUSTOMER */}
                                                 <td className="p-6 align-top">
-                                                    <div className="text-[#D4AF37] font-medium">{order.User?.nama_lengkap || 'Unknown User'}</div>
+                                                    <div className="text-[#D4AF37] font-medium">{order.User?.nama_lengkap || 'Pengguna Tidak Dikenal'}</div>
                                                     <div className="text-xs text-gray-500">{order.User?.email || '-'}</div>
                                                 </td>
 
@@ -216,7 +216,7 @@ export default function AdminPage() {
                                                 <td className="p-6 align-top">
                                                     <div className="flex items-center gap-2">
                                                         <Package size={14} className="text-gray-600" />
-                                                        <span className="text-gray-300">{order.stok_kopi?.nama_origin || 'Unknown Origin'}</span>
+                                                        <span className="text-gray-300">{order.stok_kopi?.nama_origin || 'Asal Tidak Diketahui'}</span>
                                                     </div>
                                                 </td>
 
@@ -293,9 +293,9 @@ function StatusBadge({ status }: { status: string }) {
         case 'processing': // Handle both just in case
             return <span className="inline-flex items-center gap-1 bg-yellow-900/20 text-yellow-500 border border-yellow-800/30 px-2 py-1 rounded text-[10px] uppercase tracking-wider font-medium">{status}</span>;
         case 'shipped':
-            return <span className="inline-flex items-center gap-1 bg-blue-900/20 text-blue-400 border border-blue-800/30 px-2 py-1 rounded text-[10px] uppercase tracking-wider font-medium">Shipped</span>;
+            return <span className="inline-flex items-center gap-1 bg-blue-900/20 text-blue-400 border border-blue-800/30 px-2 py-1 rounded text-[10px] uppercase tracking-wider font-medium">DIKIRIM</span>;
         case 'delivered':
-            return <span className="inline-flex items-center gap-1 bg-green-900/20 text-green-500 border border-green-800/30 px-2 py-1 rounded text-[10px] uppercase tracking-wider font-medium">Delivered</span>;
+            return <span className="inline-flex items-center gap-1 bg-green-900/20 text-green-500 border border-green-800/30 px-2 py-1 rounded text-[10px] uppercase tracking-wider font-medium">DITERIMA</span>;
         default:
             return <span className="inline-flex items-center gap-1 bg-gray-800 text-gray-400 px-2 py-1 rounded text-[10px] uppercase tracking-wider font-medium">{status}</span>;
     }

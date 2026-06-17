@@ -133,7 +133,7 @@ export default function QuizPage() {
         }
     };
 
-    if (loading) return <div className="min-h-screen bg-black text-[#D4AF37] flex items-center justify-center font-sans tracking-widest text-xs">LOADING PALATE...</div>;
+    if (loading) return <div className="min-h-screen bg-black text-[#D4AF37] flex items-center justify-center font-sans tracking-widest text-xs">MEMUAT PREFERENSI...</div>;
 
     return (
         <div className="min-h-screen w-full bg-[#000000] flex items-center justify-center p-4">
@@ -143,7 +143,7 @@ export default function QuizPage() {
                 {/* HEADER */}
                 <div className="text-center mb-10">
                     <h1 className="font-serif text-[#D4AF37] text-4xl mb-3 tracking-wide">
-                        Define Your Palate
+                        Tentukan Selera Anda
                     </h1>
                     <p className="font-sans text-gray-400 text-sm">
                         {isMember ? "Kalibrasi ulang preferensi rasa Anda." : "Bantu kami mencarikan biji kopi yang paling cocok dengan lidahmu."}
@@ -155,7 +155,7 @@ export default function QuizPage() {
                     {/* 1. ROAST LEVEL SELECTOR */}
                     <div>
                         <label className="block font-sans text-white text-xs font-bold tracking-widest mb-3 uppercase">
-                            Roast Level
+                            Tingkat Sangrai
                         </label>
                         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                             {roastOptions.map((option) => (
@@ -181,7 +181,7 @@ export default function QuizPage() {
                     <div>
                         <div className="flex justify-between items-end mb-3">
                             <label className="block font-sans text-white text-xs font-bold tracking-widest uppercase">
-                                Acidity
+                                Keasaman
                             </label>
                             <span className="font-serif text-[#D4AF37] text-lg">{acidity} / 5</span>
                         </div>
@@ -195,8 +195,8 @@ export default function QuizPage() {
                             className="w-full h-2 bg-gray-800 rounded-lg appearance-none cursor-pointer accent-[#D4AF37]"
                         />
                         <div className="flex justify-between font-sans text-[10px] text-gray-500 mt-2 uppercase tracking-wider">
-                            <span>Low</span>
-                            <span>High/Bright</span>
+                            <span>Rendah</span>
+                            <span>Tinggi/Cerah</span>
                         </div>
                     </div>
 
@@ -204,7 +204,7 @@ export default function QuizPage() {
                     <div>
                         <div className="flex justify-between items-end mb-3">
                             <label className="block font-sans text-white text-xs font-bold tracking-widest uppercase">
-                                Body
+                                Kekentalan
                             </label>
                             <span className="font-serif text-[#D4AF37] text-lg">{body} / 5</span>
                         </div>
@@ -218,15 +218,15 @@ export default function QuizPage() {
                             className="w-full h-2 bg-gray-800 rounded-lg appearance-none cursor-pointer accent-[#D4AF37]"
                         />
                         <div className="flex justify-between font-sans text-[10px] text-gray-500 mt-2 uppercase tracking-wider">
-                            <span>Light/Tea-like</span>
-                            <span>Heavy/Syrupy</span>
+                            <span>Ringan/Seperti Teh</span>
+                            <span>Pekat/Seperti Sirup</span>
                         </div>
                     </div>
 
                     {/* 4. TEXT AREA */}
                     <div>
                         <label className="block font-sans text-white text-xs font-bold tracking-widest mb-3 uppercase">
-                            Personal Notes
+                            Catatan Pribadi
                         </label>
                         <textarea
                             value={notes}
