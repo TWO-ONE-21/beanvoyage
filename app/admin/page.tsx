@@ -4,6 +4,7 @@ import React, { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { supabase } from '@/lib/supabaseClient';
+import { ADMIN_EMAILS } from '@/lib/constants';
 import LogoutButton from '@/components/LogoutButton';
 import { Package, Truck, CheckCircle, AlertCircle, RefreshCw, Search } from 'lucide-react';
 
@@ -30,12 +31,7 @@ export default function AdminPage() {
     const [updating, setUpdating] = useState<string | null>(null);
     const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-    // --- DAFTAR ADMIN ---
-    // Harus sinkron dengan Dashboard dan Login
-    const ADMIN_EMAILS = [
-        'ardoriandaadmin@beanvoyage.com',
-        'admin@bean.com'
-    ];
+    // Daftar admin terpusat di lib/constants.ts
 
     useEffect(() => {
         const initAdmin = async () => {

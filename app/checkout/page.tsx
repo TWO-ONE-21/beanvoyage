@@ -1,19 +1,31 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
-import { useRouter } from 'next/navigation';
+import React, { Suspense, useEffect, useState } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { supabase } from '@/lib/supabaseClient';
+import { SUBSCRIPTION_TIERS, SubscriptionTier, formatRupiah } from '@/lib/constants';
 
-export default function CheckoutPage() {
+const CHECKOUT_LOADING_FALLBACK = (
+    <div className="min-h-screen bg-[#0a0a0a] text-[#D4AF37] flex items-center justify-center p-10 font-sans tracking-widest text-xs">
+        MEMUAT DETAIL PESANAN...
+    </div>
+);
+
+function CheckoutContent() {
     const router = useRouter();
+    const searchParams = useSearchParams();
+    const requestedTierKey = (searchParams.get('tier') || 'tier-1').toLowerCase();
+    const fallbackTier = SUBSCRIPTION_TIERS[requestedTierKey] || SUBSCRIPTION_TIERS['tier-1'];
+
     const [loading, setLoading] = useState(true);
     const [address, setAddress] = useState('');
     const [isProcessing, setIsProcessing] = useState(false);
     const [userId, setUserId] = useState<string | null>(null);
     const [paymentMethod, setPaymentMethod] = useState('qris');
     const [shippingMethod, setShippingMethod] = useState('JNE');
+    const [selectedTier, setSelectedTier] = useState<SubscriptionTier>(fallbackTier);
 
-    // Load User Data
+    // Load User & Tier Data
     useEffect(() => {
         async function loadData() {
             const { data: { user } } = await supabase.auth.getUser();
@@ -24,19 +36,84 @@ export default function CheckoutPage() {
             setUserId(user.id);
 
             // Fetch Address
-            const { data } = await supabase
+            const { data: userData } = await supabase
                 .from('User')
                 .select('alamat_pengiriman')
                 .eq('user_id', user.id)
                 .single();
 
-            if (data && data.alamat_pengiriman) {
-                setAddress(data.alamat_pengiriman);
+            if (userData && userData.alamat_pengiriman) {
+                setAddress(userData.alamat_pengiriman);
             }
+
+            // Fetch Paket Langganan from DB and match case-insensitively
+            const { data: tiers } = await supabase
+                .from('paket_langganan')
+                .select('tier_id, nama_tier, harga_bulanan, fitur_benefit');
+
+            const dbRow = tiers?.find(
+                (row) => row.tier_id.toLowerCase() === requestedTierKey
+            );
+
+            if (dbRow) {
+                setSelectedTier({
+                    tier_id: dbRow.tier_id,
+                    nama_tier: fallbackTier.nama_tier || dbRow.nama_tier,
+                    deskripsi: fallbackTier.deskripsi || dbRow.fitur_benefit || 'Langganan Bulanan',
+                    harga_bulanan: Number(dbRow.harga_bulanan) || fallbackTier.harga_bulanan,
+                });
+            } else {
+                setSelectedTier(fallbackTier);
+            }
+
             setLoading(false);
         }
         loadData();
-    }, [router]);
+    }, [router, requestedTierKey, fallbackTier]);
+
+    const findBestCoffeeId = async (uid: string): Promise<string | null> => {
+        const { data: pref } = await supabase
+            .from('profil_rasa_user')
+            .select('pref_acidity, pref_body')
+            .eq('user_id', uid)
+            .maybeSingle();
+
+        if (pref) {
+            const { data: coffees } = await supabase
+                .from('stok_kopi')
+                .select('coffee_id, metadata_rasa_kopi ( level_acidity, level_body )');
+
+            if (coffees && coffees.length > 0) {
+                let bestCoffeeId: string | null = null;
+                let minDifference = Infinity;
+
+                coffees.forEach((c: {
+                    coffee_id: string;
+                    metadata_rasa_kopi?: { level_acidity: number; level_body: number }[];
+                }) => {
+                    const meta = c.metadata_rasa_kopi?.[0];
+                    if (meta) {
+                        const diff =
+                            Math.abs(pref.pref_acidity - meta.level_acidity) +
+                            Math.abs(pref.pref_body - meta.level_body);
+                        if (diff < minDifference) {
+                            minDifference = diff;
+                            bestCoffeeId = c.coffee_id;
+                        }
+                    }
+                });
+
+                if (bestCoffeeId) return bestCoffeeId;
+            }
+        }
+
+        const { data: fallbackCoffee } = await supabase
+            .from('stok_kopi')
+            .select('coffee_id')
+            .limit(1)
+            .single();
+        return fallbackCoffee?.coffee_id ?? null;
+    };
 
     const handlePayment = async () => {
         if (!address) {
@@ -54,46 +131,56 @@ export default function CheckoutPage() {
                 .update({ alamat_pengiriman: address })
                 .eq('user_id', userId);
 
-            // 2. Insert Status Langganan
-            // Calculate Next Billing (30 Days from now)
+            // 2. Upsert Status Langganan
             const now = new Date();
             const nextBilling = new Date();
             nextBilling.setDate(now.getDate() + 30);
 
-            const { error: subError } = await supabase
+            const subscriptionPayload = {
+                tier_id: selectedTier.tier_id,
+                status_aktif: 'Active',
+                tanggal_mulai: now.toISOString(),
+                next_billing_date: nextBilling.toISOString(),
+            };
+
+            const { data: existingSub } = await supabase
                 .from('status_langganan')
-                .insert({
-                    // sub_id: crypto.randomUUID(), // REMOVED: Mobile Fix
-                    user_id: userId,
-                    tier_id: 'tier-1', // Seeded data
-                    status_aktif: 'Active',
-                    tanggal_mulai: now.toISOString(),
-                    next_billing_date: nextBilling.toISOString()
-                });
+                .select('sub_id')
+                .eq('user_id', userId)
+                .maybeSingle();
 
-            if (subError) throw subError;
+            if (existingSub) {
+                const { error: subError } = await supabase
+                    .from('status_langganan')
+                    .update(subscriptionPayload)
+                    .eq('user_id', userId);
+                if (subError) throw subError;
+            } else {
+                const { error: subError } = await supabase
+                    .from('status_langganan')
+                    .insert({
+                        user_id: userId,
+                        ...subscriptionPayload,
+                    });
+                if (subError) throw subError;
+            }
 
-            // 3. Insert Log Pengiriman (Processing)
-            // For this MVP, we pick a dummy coffee_id or just insert 
-            // Assuming FK constraint coffee_id exists. Let's try to query one first or handle error.
-            // Ideally we get 'Soul Coffee' from matching logic again, but for speed, let's grab the first coffee.
-            const { data: coffee } = await supabase.from('stok_kopi').select('coffee_id').limit(1).single();
-            const coffeeId = coffee?.coffee_id; // If null, FK might fail if strict.
-
+            // 3. Insert Log Pengiriman using best-matching coffee (fallback to first coffee)
+            const coffeeId = await findBestCoffeeId(userId);
             if (coffeeId) {
                 await supabase.from('log_pengiriman').insert({
-                    // delivery_id: crypto.randomUUID(), // REMOVED: Mobile Fix
                     user_id: userId,
                     coffee_id: coffeeId,
-                    tanggal_kirim: now.toISOString(), // Assuming dispatch today
-                    nomor_resi: 'PROSES-PACKING'
+                    tanggal_kirim: now.toISOString(),
+                    nomor_resi: 'PROSES-PACKING',
                 });
             }
 
             // 4. Success UI
-            alert(`Pembayaran dengan ${paymentMethod.toUpperCase()} berhasil disimulasikan. Pesanan akan dikirim via ${shippingMethod}. Selamat Datang di BeanVoyage! Langganan Anda aktif.`);
+            alert(
+                `Pembayaran paket ${selectedTier.nama_tier} (${formatRupiah(selectedTier.harga_bulanan)}) dengan ${paymentMethod.toUpperCase()} berhasil disimulasikan. Pesanan akan dikirim via ${shippingMethod}. Selamat Datang di BeanVoyage! Langganan Anda aktif.`
+            );
             router.push('/dashboard');
-
         } catch (error) {
             console.error('Payment Error:', error);
             alert('Terjadi kesalahan proses pembayaran: ' + (error as Error).message);
@@ -102,9 +189,11 @@ export default function CheckoutPage() {
         }
     };
 
-    if (loading) return <div className="min-h-screen bg-[#0a0a0a] text-[#D4AF37] flex items-center justify-center p-10 font-sans tracking-widest text-xs">MEMUAT DETAIL PESANAN...</div>;
+    if (loading) return CHECKOUT_LOADING_FALLBACK;
 
-    const fakeQrisUrl = "https://api.qrserver.com/v1/create-qr-code/?size=250x250&data=00020101021126670016COM.NOBUBANK.WWW01189360050300000879140214486518174519960303UMI51440014ID.CO.QRIS.WWW0215ID10190000858170303UMI52044812530336054061090005802ID5919BeanVoyage Indonesia6014JAKARTA TIMUR610513360623201112301131920707014490703A016304564E";
+    const formattedPrice = formatRupiah(selectedTier.harga_bulanan);
+    const fakeQrisUrl =
+        'https://api.qrserver.com/v1/create-qr-code/?size=250x250&data=00020101021126670016COM.NOBUBANK.WWW01189360050300000879140214486518174519960303UMI51440014ID.CO.QRIS.WWW0215ID10190000858170303UMI52044812530336054061090005802ID5919BeanVoyage Indonesia6014JAKARTA TIMUR610513360623201112301131920707014490703A016304564E';
 
     return (
         <div className="min-h-screen bg-[#0a0a0a] text-white p-6 md:p-12 font-sans flex items-center justify-center">
@@ -154,11 +243,11 @@ export default function CheckoutPage() {
                                 </div>
                                 {paymentMethod === 'qris' && (
                                     <div className="ml-7 mt-2 p-4 bg-white rounded-md flex flex-col items-center w-fit border-2 border-gray-200">
-                                        <img src={fakeQrisUrl} alt="Fake QRIS" className="w-48 h-48" />
+                                        <img src={fakeQrisUrl} alt="QRIS BeanVoyage" className="w-48 h-48" />
                                         <div className="text-center mt-3">
                                             <p className="text-black text-sm font-bold uppercase tracking-wider">BeanVoyage ID</p>
                                             <p className="text-gray-500 text-[10px] mt-1 font-mono">NMID: ID1019000085817</p>
-                                            <p className="text-[#D4AF37] text-xs font-bold mt-2">Rp 109.000</p>
+                                            <p className="text-[#D4AF37] text-xs font-bold mt-2">{formattedPrice}</p>
                                         </div>
                                     </div>
                                 )}
@@ -231,15 +320,15 @@ export default function CheckoutPage() {
                             <span className="text-[#D4AF37] text-2xl font-serif">BV</span>
                         </div>
                         <div>
-                            <h3 className="text-[#D4AF37] font-bold">The Weekend Voyager</h3>
-                            <p className="text-gray-500 text-xs mt-1">Asal Tunggal, 200g, Bulanan</p>
+                            <h3 className="text-[#D4AF37] font-bold">{selectedTier.nama_tier}</h3>
+                            <p className="text-gray-500 text-xs mt-1">{selectedTier.deskripsi}</p>
                         </div>
                     </div>
 
                     <div className="space-y-3 text-sm mb-8">
                         <div className="flex justify-between text-gray-400">
                             <span>Subtotal</span>
-                            <span>Rp 109.000</span>
+                            <span>{formattedPrice}</span>
                         </div>
                         <div className="flex justify-between text-gray-400">
                             <span>Pengiriman ({shippingMethod})</span>
@@ -248,7 +337,7 @@ export default function CheckoutPage() {
                         <div className="border-t border-gray-800 my-4"></div>
                         <div className="flex justify-between text-xl font-serif text-[#D4AF37]">
                             <span>Total</span>
-                            <span>Rp 109.000</span>
+                            <span>{formattedPrice}</span>
                         </div>
                     </div>
 
@@ -269,3 +358,10 @@ export default function CheckoutPage() {
     );
 }
 
+export default function CheckoutPage() {
+    return (
+        <Suspense fallback={CHECKOUT_LOADING_FALLBACK}>
+            <CheckoutContent />
+        </Suspense>
+    );
+}

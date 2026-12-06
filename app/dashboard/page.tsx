@@ -7,6 +7,7 @@ import React, { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { supabase } from '@/lib/supabaseClient';
+import { ADMIN_EMAILS } from '@/lib/constants';
 import LogoutButton from '@/components/LogoutButton';
 import {
     Check, Settings, X, AlertTriangle, PauseCircle,
@@ -49,13 +50,7 @@ export default function DashboardPage() {
     const [manageStep, setManageStep] = useState<'MENU' | 'CONFIRM_CANCEL'>('MENU');
     const [isUpdatingSub, setIsUpdatingSub] = useState(false);
 
-    // --- DAFTAR ADMIN ---
-    // Tambahkan email admin baru di sini dalam tanda kutip, dipisahkan koma
-    const ADMIN_EMAILS = [
-        'ardoriandaadmin@beanvoyage.com',
-        'admin@admin.com',
-        'admin@bean.com'
-    ];
+    // Daftar admin terpusat di lib/constants.ts
 
     useEffect(() => {
         const fetchDashboardData = async () => {
@@ -80,14 +75,21 @@ export default function DashboardPage() {
                     console.log("--- ACCESS GRANTED: ADMIN MODE ---");
                     setIsAdmin(true);
 
-                    // Fetch Data Khusus Admin
-                    const { count: activeCount } = await supabase.from('status_langganan').select('*', { count: 'exact', head: true }).eq('status_aktif', 'Active');
+                    // Fetch Data Khusus Admin (MRR dihitung dari harga aktual paket pelanggan aktif)
+                    const { data: activeSubs } = await supabase
+                        .from('status_langganan')
+                        .select('tier_id, paket_langganan ( harga_bulanan )')
+                        .eq('status_aktif', 'Active');
 
-                    // Hitung MRR (Manual Simulation)
-                    // Ambil harga dari paket untuk perhitungan lebih akurat atau gunakan rata-rata
-                    // Di sini kita gunakan rata-rata Tier 2 (289k) untuk demo agar angkanya cantik
-                    const avgPrice = 289000;
-                    const totalRevenue = (activeCount || 0) * avgPrice;
+                    const activeCount = activeSubs?.length || 0;
+                    const totalRevenue = (activeSubs || []).reduce((sum, sub: {
+                        paket_langganan?: { harga_bulanan?: number } | { harga_bulanan?: number }[];
+                    }) => {
+                        const pkg = Array.isArray(sub.paket_langganan)
+                            ? sub.paket_langganan[0]
+                            : sub.paket_langganan;
+                        return sum + (Number(pkg?.harga_bulanan) || 289000);
+                    }, 0);
 
                     const { count: pendingCount } = await supabase.from('log_pengiriman').select('*', { count: 'exact', head: true }).eq('status', 'Processing');
                     const { count: deliveredCount } = await supabase.from('log_pengiriman').select('*', { count: 'exact', head: true }).eq('status', 'Delivered');
@@ -208,14 +210,8 @@ export default function DashboardPage() {
         } catch (err) { alert("Gagal mengirim ulasan."); } finally { setSubmittingReview(false); }
     };
 
-    const handleCalibrationRedirect = async () => {
-        if (deliveryToReview) {
-            await supabase.from('ulasan_feedback').insert({
-                delivery_id: deliveryToReview.delivery_id,
-                skor_rating: reviewRating || 1,
-                review_text: "User opted for calibration"
-            });
-        }
+    const handleCalibrationRedirect = () => {
+        setShowCalibrationPrompt(false);
         router.push('/quiz');
     };
 

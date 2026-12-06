@@ -4,6 +4,7 @@ import React, { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabaseClient';
+import { ADMIN_EMAILS } from '@/lib/constants';
 
 export default function LoginPage() {
     const router = useRouter();
@@ -87,13 +88,7 @@ export default function LoginPage() {
                 }
             }
 
-            // 3. Redirect based on Email Role (UPDATED for Multi-Admin)
-            // Daftar email admin yang diizinkan masuk ke panel admin
-            const ADMIN_EMAILS = [
-                'ardoriandaadmin@beanvoyage.com',
-                'admin@bean.com'
-            ];
-
+            // 3. Redirect based on Email Role (Daftar admin terpusat di lib/constants.ts)
             // Normalisasi input email agar tidak sensitif huruf besar/kecil
             const userEmail = email.toLowerCase().trim();
 
