@@ -1,567 +1,971 @@
 'use client';
 
-// Force dynamic rendering to prevent stale data
 export const dynamic = 'force-dynamic';
 
 import React, { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
+import {
+  Activity,
+  ArrowRight,
+  Check,
+  DollarSign,
+  Package,
+  PauseCircle,
+  Settings,
+  Sparkles,
+  Star,
+  TrendingUp,
+  Truck,
+  Users,
+  X,
+} from 'lucide-react';
 import { supabase } from '@/lib/supabaseClient';
 import { apiFetch } from '@/lib/apiClient';
+import { formatRupiah, SUBSCRIPTION_TIERS } from '@/lib/constants';
 import LogoutButton from '@/components/LogoutButton';
-import {
-    Check, Settings, X, PauseCircle,
-    DollarSign, TrendingUp, Users, Package, Star,
-    Activity, ArrowRight, Truck
-} from 'lucide-react';
 
-// --- TYPES ---
-interface UserData { nama_lengkap: string; }
-interface Subscription { status_aktif: string; tier_id: string; next_billing_date: string; paket_langganan?: { nama_tier: string; }; }
-interface Coffee { coffee_id: string; nama_origin: string; metadata_rasa_kopi: { level_acidity: number; level_body: number; tasting_notes: string; }[]; }
-interface PerfectMatch extends Coffee { score: number; }
-interface DeliveryForReview { delivery_id: string; status: string; tanggal_kirim: string; nomor_resi?: string | null; stok_kopi?: { nama_origin: string; coffee_id: string; }; }
-interface AdminStats { activeMembers: number; pendingShipments: number; completedDeliveries: number; mrr: number; }
+interface UserData {
+  nama_lengkap: string;
+}
+interface Subscription {
+  status_aktif: string;
+  tier_id: string;
+  next_billing_date: string;
+  paket_langganan?: { nama_tier: string };
+}
+interface Coffee {
+  coffee_id: string;
+  nama_origin: string;
+  metadata_rasa_kopi: { level_acidity: number; level_body: number; tasting_notes: string }[];
+}
+interface PerfectMatch extends Coffee {
+  score: number;
+}
+interface DeliveryForReview {
+  delivery_id: string;
+  status: string;
+  tanggal_kirim: string;
+  nomor_resi?: string | null;
+  stok_kopi?: { nama_origin: string; coffee_id: string };
+}
+interface AdminStats {
+  activeMembers: number;
+  pendingShipments: number;
+  completedDeliveries: number;
+  mrr: number;
+}
 type DashboardApiResponse =
-    | { role: 'admin'; adminStats: AdminStats }
-    | {
-        role: 'customer';
-        userData: UserData | null;
-        subscription: Subscription | null;
-        lastShipment: DeliveryForReview | null;
-        deliveryToReview: DeliveryForReview | null;
-        perfectMatch: PerfectMatch | null;
-        noProfile: boolean;
+  | { role: 'admin'; adminStats: AdminStats }
+  | {
+      role: 'customer';
+      userData: UserData | null;
+      subscription: Subscription | null;
+      lastShipment: DeliveryForReview | null;
+      deliveryToReview: DeliveryForReview | null;
+      perfectMatch: PerfectMatch | null;
+      noProfile: boolean;
     };
 
 export default function DashboardPage() {
-    const router = useRouter();
-    const [loading, setLoading] = useState(true);
+  const router = useRouter();
+  const [loading, setLoading] = useState(true);
 
-    // State
-    const [userData, setUserData] = useState<UserData | null>(null);
-    const [subscription, setSubscription] = useState<Subscription | null>(null);
-    const [isAdmin, setIsAdmin] = useState(false);
+  const [userData, setUserData] = useState<UserData | null>(null);
+  const [subscription, setSubscription] = useState<Subscription | null>(null);
+  const [isAdmin, setIsAdmin] = useState(false);
 
-    // UI State
-    const [lastShipment, setLastShipment] = useState<DeliveryForReview | null>(null);
-    const [adminStats, setAdminStats] = useState({ activeMembers: 0, pendingShipments: 0, completedDeliveries: 0, mrr: 0 });
-    const [deliveryToReview, setDeliveryToReview] = useState<DeliveryForReview | null>(null);
+  const [lastShipment, setLastShipment] = useState<DeliveryForReview | null>(null);
+  const [adminStats, setAdminStats] = useState({
+    activeMembers: 0,
+    pendingShipments: 0,
+    completedDeliveries: 0,
+    mrr: 0,
+  });
+  const [deliveryToReview, setDeliveryToReview] = useState<DeliveryForReview | null>(null);
 
-    // Rating State
-    const [reviewRating, setReviewRating] = useState(0);
-    const [reviewText, setReviewText] = useState('');
-    const [submittingReview, setSubmittingReview] = useState(false);
-    const [isReviewSubmitted, setIsReviewSubmitted] = useState(false);
-    const [showCalibrationPrompt, setShowCalibrationPrompt] = useState(false);
+  const [reviewRating, setReviewRating] = useState(0);
+  const [reviewText, setReviewText] = useState('');
+  const [submittingReview, setSubmittingReview] = useState(false);
+  const [isReviewSubmitted, setIsReviewSubmitted] = useState(false);
+  const [showCalibrationPrompt, setShowCalibrationPrompt] = useState(false);
 
-    // Recommendation & Management
-    const [perfectMatch, setPerfectMatch] = useState<PerfectMatch | null>(null);
-    const [, setNoProfile] = useState(false);
-    const [showManageModal, setShowManageModal] = useState(false);
-    const [manageStep, setManageStep] = useState<'MENU' | 'CONFIRM_CANCEL'>('MENU');
-    const [isUpdatingSub, setIsUpdatingSub] = useState(false);
-    const [trackingInfo, setTrackingInfo] = useState<Record<string, unknown> | null>(null);
-    const [trackingLoading, setTrackingLoading] = useState(false);
+  const [perfectMatch, setPerfectMatch] = useState<PerfectMatch | null>(null);
+  const [, setNoProfile] = useState(false);
+  const [showManageModal, setShowManageModal] = useState(false);
+  const [manageStep, setManageStep] = useState<'MENU' | 'CONFIRM_CANCEL'>('MENU');
+  const [isUpdatingSub, setIsUpdatingSub] = useState(false);
+  const [trackingInfo, setTrackingInfo] = useState<Record<string, unknown> | null>(null);
+  const [trackingLoading, setTrackingLoading] = useState(false);
 
-    useEffect(() => {
-        const fetchDashboardData = async () => {
-            try {
-                // 1. Check Session
-                const { data: { user }, error: authError } = await supabase.auth.getUser();
-                if (authError || !user || !user.email) {
-                    router.push('/auth/register');
-                    return;
-                }
-
-                // 2. Load consolidated Dashboard CRM/Admin data via RESTful API
-                const res = await apiFetch<DashboardApiResponse>('/api/crm/dashboard');
-                if (!res.data) return;
-
-                if (res.data.role === 'admin') {
-                    setIsAdmin(true);
-                    setAdminStats(res.data.adminStats);
-                    return;
-                }
-
-                setIsAdmin(false);
-                setUserData(res.data.userData);
-                setSubscription(res.data.subscription);
-                setLastShipment(res.data.lastShipment);
-                setDeliveryToReview(res.data.deliveryToReview);
-                setPerfectMatch(res.data.perfectMatch);
-                setNoProfile(res.data.noProfile);
-
-            } catch (err) {
-                console.error("Dashboard API Error:", err);
-            } finally {
-                setLoading(false);
-            }
-        };
-
-        fetchDashboardData();
-    }, [router]);
-
-    // --- Action Handlers ---
-    const handleSubmitReview = async (isPerfectMatch = false) => {
-        if (!deliveryToReview) return;
-        setSubmittingReview(true);
-        const rating = isPerfectMatch ? 5 : reviewRating;
-        const notes = isPerfectMatch ? "Auto Perfect Match" : reviewText;
-
-        if (rating === 0) { alert("Mohon berikan rating."); setSubmittingReview(false); return; }
-
-        try {
-            const res = await apiFetch<{ triggerRecalibration: boolean }>('/api/crm/reviews', {
-                method: 'POST',
-                body: JSON.stringify({
-                    delivery_id: deliveryToReview.delivery_id,
-                    skor_rating: rating,
-                    review_text: notes,
-                }),
-            });
-
-            if (res.data?.triggerRecalibration || rating <= 3) {
-                setShowCalibrationPrompt(true);
-            } else {
-                setIsReviewSubmitted(true);
-                setDeliveryToReview(null);
-                alert("Ulasan terkirim. Terima kasih!");
-                router.refresh();
-            }
-        } catch (err) {
-            alert(`Gagal mengirim ulasan: ${(err as Error).message}`);
-        } finally {
-            setSubmittingReview(false);
+  useEffect(() => {
+    const fetchDashboardData = async () => {
+      try {
+        const {
+          data: { session },
+        } = await supabase.auth.getSession();
+        if (!session?.user) {
+          router.push('/auth/register');
+          return;
         }
-    };
 
-    const handleCalibrationRedirect = () => {
-        setShowCalibrationPrompt(false);
-        router.push('/quiz');
-    };
-
-    const handleUpdateSubscription = async (newStatus: 'Paused' | 'Cancelled' | 'Active') => {
-        if (!subscription) return;
-        setIsUpdatingSub(true);
-        try {
-            await apiFetch('/api/crm/subscription', {
-                method: 'PATCH',
-                body: JSON.stringify({ status_aktif: newStatus }),
-            });
-            setSubscription(prev => prev ? ({ ...prev, status_aktif: newStatus }) : null);
-            setShowManageModal(false);
-            setManageStep('MENU');
-            router.refresh();
-        } catch (err) {
-            alert(`Gagal update status: ${(err as Error).message}`);
-        } finally {
-            setIsUpdatingSub(false);
+        const {
+          data: { user },
+          error: authError,
+        } = await supabase.auth.getUser();
+        if (authError || !user || !user.email) {
+          router.push('/auth/register');
+          return;
         }
-    };
 
-    const handleTrackLastShipment = async () => {
-        if (!lastShipment?.nomor_resi) return;
-        setTrackingLoading(true);
-        try {
-            const res = await apiFetch<Record<string, unknown>>(
-                `/api/logistics/tracking/${encodeURIComponent(lastShipment.nomor_resi)}`
-            );
-            setTrackingInfo(res.data || null);
-        } catch (err) {
-            alert(`Gagal melacak resi: ${(err as Error).message}`);
-        } finally {
-            setTrackingLoading(false);
+        const res = await apiFetch<DashboardApiResponse>('/api/crm/dashboard');
+        if (!res.data) return;
+
+        if (res.data.role === 'admin') {
+          setIsAdmin(true);
+          setAdminStats(res.data.adminStats);
+          return;
         }
+
+        setIsAdmin(false);
+        setUserData(res.data.userData);
+        setSubscription(res.data.subscription);
+        setLastShipment(res.data.lastShipment);
+        setDeliveryToReview(res.data.deliveryToReview);
+        setPerfectMatch(res.data.perfectMatch);
+        setNoProfile(res.data.noProfile);
+      } catch (err) {
+        console.error('Dashboard API Error:', err);
+      } finally {
+        setLoading(false);
+      }
     };
 
-    // --- Formatters ---
-    const getProgressWidth = (status: string | undefined) => {
-        if (!status) return '0%';
-        switch (status) {
-            case 'Processing': return '15%'; // Sedikit progress visual
-            case 'Shipped': return '50%';
-            case 'Delivered': return '100%';
-            default: return '0%';
-        }
-    };
+    fetchDashboardData();
+  }, [router]);
 
-    const formatDate = (dateString: string | undefined, addDays = 0) => {
-        const d = dateString ? new Date(dateString) : new Date();
-        d.setDate(d.getDate() + addDays);
-        return d.toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' });
-    };
+  const handleSubmitReview = async (isPerfectMatch = false) => {
+    if (!deliveryToReview) return;
+    setSubmittingReview(true);
+    const rating = isPerfectMatch ? 5 : reviewRating;
+    const notes = isPerfectMatch ? 'Auto Perfect Match' : reviewText;
 
-    // --- Loading ---
-    if (loading) return <div className="min-h-screen bg-[#050505] text-[#D4AF37] flex items-center justify-center font-sans tracking-widest text-xs">MEMUAT...</div>;
-
-    // === ADMIN DASHBOARD VIEW ===
-    if (isAdmin) {
-        return (
-            <div className="min-h-screen bg-[#050505] text-[#D4AF37] p-8 md:p-12 font-serif">
-                <div className="max-w-7xl mx-auto flex justify-between items-center mb-16 px-4 border-b border-[#333] pb-8">
-                    <div>
-                        <h1 className="text-4xl md:text-5xl font-serif text-white tracking-tight">DASBOR <span className="text-[#D4AF37]">EKSEKUTIF</span></h1>
-                        <p className="text-gray-500 text-xs tracking-[0.3em] uppercase mt-2 pl-1">RINGKASAN KEUANGAN & OPERASIONAL</p>
-                    </div>
-                    <LogoutButton />
-                </div>
-
-                <div className="max-w-7xl mx-auto space-y-8 px-4">
-                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-                        {/* 1. REVENUE */}
-                        <div className="bg-[#111] p-8 border-l-4 border-[#D4AF37] relative group hover:bg-[#161616] transition-colors">
-                            <div className="flex justify-between items-start mb-4">
-                                <div className="p-3 bg-[#D4AF37]/10 rounded-full text-[#D4AF37]"><DollarSign size={24} /></div>
-                                <span className="text-xs font-bold text-green-500 flex items-center gap-1 bg-green-500/10 px-2 py-1 rounded"><TrendingUp size={10} /> +12%</span>
-                            </div>
-                            <p className="text-gray-500 text-xs uppercase tracking-widest font-bold mb-1">TOTAL ESTIMASI PENDAPATAN</p>
-                            <h3 className="text-3xl font-serif text-white group-hover:text-[#D4AF37] transition-colors">
-                                {new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 }).format(adminStats.mrr)}
-                            </h3>
-                            <p className="text-xs text-gray-600 mt-2 italic">Pendapatan Bulanan Berulang (MRR)</p>
-                        </div>
-                        {/* 2. ACTIVE USERS */}
-                        <div className="bg-[#111] p-8 border-l-4 border-gray-800 hover:border-gray-600 transition-colors">
-                            <div className="p-3 bg-gray-800 rounded-full text-gray-400 w-fit mb-4"><Users size={24} /></div>
-                            <p className="text-gray-500 text-xs uppercase tracking-widest font-bold mb-1">PELANGGAN AKTIF</p>
-                            <h3 className="text-3xl font-serif text-white">{adminStats.activeMembers}</h3>
-                            <p className="text-xs text-gray-600 mt-2">Member Terverifikasi</p>
-                        </div>
-                        {/* 3. PENDING */}
-                        <div className="bg-[#111] p-8 border-l-4 border-red-900/50 hover:border-red-600 transition-colors">
-                            <div className="flex justify-between items-start mb-4">
-                                <div className="p-3 bg-red-900/20 rounded-full text-red-500"><Package size={24} /></div>
-                                {adminStats.pendingShipments > 0 && <span className="text-xs font-bold text-red-500 bg-red-500/10 px-2 py-1 rounded animate-pulse">BUTUH PROSES</span>}
-                            </div>
-                            <p className="text-gray-500 text-xs uppercase tracking-widest font-bold mb-1">ANTREAN PENGIRIMAN</p>
-                            <h3 className="text-3xl font-serif text-white">{adminStats.pendingShipments}</h3>
-                            <p className="text-xs text-gray-600 mt-2">Menunggu di Gudang Logistik</p>
-                        </div>
-                        {/* 4. SATISFACTION */}
-                        <div className="bg-[#111] p-8 border-l-4 border-blue-900/50 hover:border-blue-500 transition-colors">
-                            <div className="p-3 bg-blue-900/20 rounded-full text-blue-400 w-fit mb-4"><Star size={24} /></div>
-                            <p className="text-gray-500 text-xs uppercase tracking-widest font-bold mb-1">RATA-RATA KEPUASAN</p>
-                            <h3 className="text-3xl font-serif text-white">4.8<span className="text-lg text-gray-600">/5.0</span></h3>
-                            <p className="text-xs text-gray-600 mt-2">Berdasarkan Ulasan Terkini</p>
-                        </div>
-                    </div>
-
-                    {/* Chart Mockup */}
-                    <div className="bg-[#111] p-8 border border-gray-800 rounded-sm">
-                        <div className="flex justify-between items-center mb-6">
-                            <h3 className="text-white font-serif text-xl border-b border-[#D4AF37] pb-2 inline-block">TREN PERTUMBUHAN MINGGUAN</h3>
-                        </div>
-                        {/* CHART CONTAINER */}
-                        <div className="relative h-64 w-full border-b border-gray-800 flex items-end justify-between gap-3 px-4 pb-0 mt-8">
-                            {/* Background Lines (Grid) */}
-                            <div className="absolute inset-0 flex flex-col justify-between pointer-events-none opacity-10 z-0">
-                                <div className="border-t border-gray-500 w-full h-0"></div>
-                                <div className="border-t border-gray-500 w-full h-0"></div>
-                                <div className="border-t border-gray-500 w-full h-0"></div>
-                                <div className="border-t border-gray-500 w-full h-0"></div>
-                            </div>
-
-                            {/* BARS with HOVER EFFECT */}
-                            {[45, 62, 38, 78, 55, 92, 70].map((h, i) => (
-                                <div key={i} className="group relative flex-1 h-full flex items-end z-10 cursor-pointer">
-                                    {/* The Bar */}
-                                    <div
-                                        className="w-full bg-gradient-to-t from-[#D4AF37]/10 to-[#D4AF37]/60 rounded-t-sm transition-all duration-300 ease-out 
-                group-hover:from-[#D4AF37] group-hover:to-[#FFF8DC] group-hover:h-[105%] group-hover:shadow-[0_0_30px_rgba(212,175,55,0.6)]"
-                                        style={{ height: `${h}%` }}
-                                    >
-                                        {/* The Tooltip (Floating Number) */}
-                                        <div className="absolute -top-12 left-1/2 transform -translate-x-1/2 bg-[#000] border border-[#D4AF37] text-[#D4AF37] text-[10px] font-bold px-3 py-1 rounded opacity-0 group-hover:opacity-100 transition-all duration-300 translate-y-2 group-hover:translate-y-0 shadow-lg pointer-events-none whitespace-nowrap">
-                                            {h}% Pertumbuhan
-                                            {/* Triangle pointer */}
-                                            <div className="absolute bottom-[-4px] left-1/2 transform -translate-x-1/2 w-2 h-2 bg-[#000] border-r border-b border-[#D4AF37] rotate-45"></div>
-                                        </div>
-                                    </div>
-                                </div>
-                            ))}
-                        </div>
-                        <div className="flex justify-between px-4 mt-4 text-[10px] text-gray-500 font-mono uppercase tracking-widest">
-                            <span>Sen</span><span>Sel</span><span>Rab</span><span>Kam</span><span>Jum</span><span>Sab</span><span>Min</span>
-                        </div>
-                    </div>
-
-                    {/* Logistics Link */}
-                    <Link href="/admin" className="group flex items-center justify-between bg-[#111] border border-gray-800 hover:border-[#D4AF37] p-8 rounded-sm transition-all duration-300">
-                        <div className="flex items-center gap-6">
-                            <div className="p-4 bg-gray-900 group-hover:bg-[#D4AF37] transition-colors rounded-full text-white group-hover:text-black"><Activity size={32} /></div>
-                            <div><h3 className="text-2xl text-white font-serif group-hover:text-[#D4AF37] transition-colors">PUSAT KENDALI LOGISTIK</h3><p className="text-gray-500 text-sm mt-1">Kelola pesanan, update status pengiriman, dan pantau logistik Nusantara.</p></div>
-                        </div>
-                        <div className="text-white group-hover:translate-x-2 transition-transform"><ArrowRight size={32} /></div>
-                    </Link>
-                </div>
-            </div>
-        );
+    if (rating === 0) {
+      alert('Mohon berikan penilaian bintang terlebih dahulu.');
+      setSubmittingReview(false);
+      return;
     }
 
-    const isActiveMember = subscription?.status_aktif === 'Active';
-    const isPaused = subscription?.status_aktif === 'Paused';
-    const isCancelled = subscription?.status_aktif === 'Cancelled';
+    try {
+      const res = await apiFetch<{ triggerRecalibration: boolean }>('/api/crm/reviews', {
+        method: 'POST',
+        body: JSON.stringify({
+          delivery_id: deliveryToReview.delivery_id,
+          skor_rating: rating,
+          review_text: notes,
+        }),
+      });
 
-    // === USER DASHBOARD VIEW ===
+      if (res.data?.triggerRecalibration || rating <= 3) {
+        setShowCalibrationPrompt(true);
+      } else {
+        setIsReviewSubmitted(true);
+        setDeliveryToReview(null);
+        alert('Ulasan terkirim. Terima kasih!');
+        router.refresh();
+      }
+    } catch (err) {
+      alert(`Gagal mengirim ulasan: ${(err as Error).message}`);
+    } finally {
+      setSubmittingReview(false);
+    }
+  };
+
+  const handleCalibrationRedirect = () => {
+    setShowCalibrationPrompt(false);
+    router.push('/quiz');
+  };
+
+  const handleUpdateSubscription = async (newStatus: 'Paused' | 'Cancelled' | 'Active') => {
+    if (!subscription) return;
+    setIsUpdatingSub(true);
+    try {
+      await apiFetch('/api/crm/subscription', {
+        method: 'PATCH',
+        body: JSON.stringify({ status_aktif: newStatus }),
+      });
+      setSubscription((prev) => (prev ? { ...prev, status_aktif: newStatus } : null));
+      setShowManageModal(false);
+      setManageStep('MENU');
+      router.refresh();
+    } catch (err) {
+      alert(`Gagal memperbarui status: ${(err as Error).message}`);
+    } finally {
+      setIsUpdatingSub(false);
+    }
+  };
+
+  const handleTrackLastShipment = async () => {
+    if (!lastShipment?.nomor_resi) return;
+    setTrackingLoading(true);
+    try {
+      const res = await apiFetch<Record<string, unknown>>(
+        `/api/logistics/tracking/${encodeURIComponent(lastShipment.nomor_resi)}`
+      );
+      setTrackingInfo(res.data || null);
+    } catch (err) {
+      alert(`Gagal melacak resi: ${(err as Error).message}`);
+    } finally {
+      setTrackingLoading(false);
+    }
+  };
+
+  const getProgressWidth = (status: string | undefined) => {
+    if (!status) return '0%';
+    switch (status) {
+      case 'Processing':
+        return '15%';
+      case 'Shipped':
+        return '50%';
+      case 'Delivered':
+        return '100%';
+      default:
+        return '0%';
+    }
+  };
+
+  const formatDate = (dateString: string | undefined, addDays = 0) => {
+    const d = dateString ? new Date(dateString) : new Date();
+    d.setDate(d.getDate() + addDays);
+    return d.toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' });
+  };
+
+  if (loading) {
     return (
-        <div className="min-h-screen bg-[#050505] text-gray-200 p-6 md:p-12 font-sans selection:bg-[#D4AF37] selection:text-black">
-
-            <div className="flex justify-between items-center mb-12 border-b border-gray-900 pb-6">
-                <div>
-                    <h1 className="font-serif text-3xl md:text-4xl text-white mb-1">
-                        Selamat Datang, <span className="text-[#D4AF37] italic">{userData?.nama_lengkap || 'Tamu'}</span>
-                    </h1>
-                    <p className="text-gray-500 text-xs tracking-widest uppercase">
-                        PAKET AKTIF: <span className="text-white">{subscription?.paket_langganan?.nama_tier || subscription?.tier_id || 'BELUM BERLANGGANAN'}</span>
-                    </p>
-                </div>
-                <div className="flex items-center gap-4">
-                    {!isAdmin && subscription && (
-                        <button onClick={() => { setManageStep('MENU'); setShowManageModal(true); }} className="flex items-center gap-2 text-xs text-gray-400 hover:text-[#D4AF37] uppercase tracking-widest transition-colors mr-2">
-                            <Settings size={14} /> Atur Langganan
-                        </button>
-                    )}
-                    <LogoutButton />
-                </div>
-            </div>
-
-            <div className="max-w-6xl mx-auto space-y-16">
-                {/* ACTIVE MEMBER */}
-                {isActiveMember ? (
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-12">
-                        {/* Current Shipment */}
-                        <div>
-                            <h2 className="font-serif text-2xl text-white mb-6 flex items-center gap-3"><span className="w-8 h-[1px] bg-[#D4AF37]"></span>Pengiriman Saat Ini</h2>
-                            <div className="bg-[#111] p-8 border border-gray-800 rounded-sm relative overflow-hidden">
-                                <div className="mb-8 mt-4">
-                                    {lastShipment?.status !== 'Delivered' ? (
-                                        <>
-                                            <p className="text-xs font-bold text-gray-500 tracking-widest uppercase mb-2">ESTIMASI TIBA</p>
-                                            <p className="font-serif text-2xl text-white">{formatDate(lastShipment?.tanggal_kirim, 3)}</p>
-                                        </>
-                                    ) : (
-                                        <>
-                                            <p className="text-xs font-bold text-gray-500 tracking-widest uppercase mb-2">STATUS PENGIRIMAN</p>
-                                            <p className="font-serif text-2xl text-[#D4AF37] animate-pulse">Siap Diseduh</p>
-                                        </>
-                                    )}
-                                </div>
-                                <div className="mb-4">
-                                    <p className="text-xs font-bold text-gray-500 tracking-widest uppercase mb-4">STATUS PEMROSESAN</p>
-                                    {/* Stepper Logic with Dots */}
-                                    <div className="relative pt-8 pb-6">
-                                        <div className="absolute top-8 left-0 w-full h-[2px] bg-gray-800 z-0"></div>
-                                        <div className="absolute top-8 left-0 h-[2px] bg-[#D4AF37] transition-all duration-1000 z-0" style={{ width: getProgressWidth(lastShipment?.status) }}></div>
-
-                                        <div className="absolute top-8 left-0 transform -translate-y-1/2 z-10">
-                                            <div className="w-4 h-4 rounded-full bg-[#D4AF37] shadow-[0_0_8px_rgba(212,175,55,0.6)]"></div>
-                                            <span className="absolute top-6 left-1/2 -translate-x-1/2 text-[9px] uppercase font-bold text-[#D4AF37]">DIKEMAS</span>
-                                        </div>
-
-                                        <div className="absolute top-8 left-1/2 transform -translate-x-1/2 -translate-y-1/2 z-10">
-                                            <div className={`w-4 h-4 rounded-full border-2 ${['Shipped', 'Delivered'].includes(lastShipment?.status || '') ? 'bg-[#D4AF37] border-[#D4AF37]' : 'bg-gray-900 border-gray-700'}`}></div>
-                                            <span className="absolute top-6 left-1/2 -translate-x-1/2 text-[9px] uppercase font-bold text-gray-500">DIKIRIM</span>
-                                        </div>
-
-                                        <div className="absolute top-8 right-0 transform -translate-y-1/2 z-10">
-                                            <div className={`w-4 h-4 rounded-full border-2 flex items-center justify-center ${lastShipment?.status === 'Delivered' ? 'bg-[#D4AF37] border-[#D4AF37]' : 'bg-gray-900 border-gray-700'}`}>
-                                                {lastShipment?.status === 'Delivered' && <Check className="w-3 h-3 text-black" />}
-                                            </div>
-                                            <span className="absolute top-6 right-0 -translate-x-1/2 text-[9px] uppercase font-bold text-gray-500">DITERIMA</span>
-                                        </div>
-                                    </div>
-
-                                    <div className="mt-8 flex flex-wrap items-center justify-between gap-3">
-                                        {lastShipment?.nomor_resi && (
-                                            <button
-                                                onClick={handleTrackLastShipment}
-                                                disabled={trackingLoading}
-                                                className="inline-flex items-center gap-2 border border-gray-700 hover:border-[#D4AF37] text-gray-300 hover:text-[#D4AF37] px-3 py-2 text-xs font-mono uppercase transition-colors cursor-pointer"
-                                            >
-                                                <Truck className="w-3.5 h-3.5" />
-                                                {trackingLoading ? 'Melacak...' : `Resi: ${lastShipment.nomor_resi}`}
-                                            </button>
-                                        )}
-                                        {lastShipment?.stok_kopi && (
-                                            <Link href={`/story/${lastShipment.stok_kopi.coffee_id}`} className="inline-block border border-[#D4AF37] text-[#D4AF37] px-4 py-2 text-xs font-bold uppercase hover:bg-[#D4AF37] hover:text-black transition-colors ml-auto">
-                                                BACA CERITA: {lastShipment.stok_kopi.nama_origin}
-                                            </Link>
-                                        )}
-                                    </div>
-                                    {trackingInfo && (
-                                        <div className="mt-4 bg-[#080808] border border-gray-800 p-4 rounded-sm space-y-2">
-                                            <div className="flex items-center justify-between">
-                                                <span className="text-[10px] font-bold uppercase tracking-widest text-[#D4AF37]">
-                                                    Status Pelacakan Pengiriman
-                                                </span>
-                                                <button onClick={() => setTrackingInfo(null)} className="text-xs text-gray-500 hover:text-white cursor-pointer">
-                                                    Tutup
-                                                </button>
-                                            </div>
-                                            <p className="text-xs text-white">
-                                                Resi: <span className="font-mono text-[#D4AF37]">{String(trackingInfo.waybill_id || lastShipment?.nomor_resi || '-')}</span>
-                                            </p>
-                                            {Array.isArray(trackingInfo.history) && trackingInfo.history.length > 0 && (
-                                                <div className="space-y-1.5 pt-1 border-t border-gray-800">
-                                                    {(trackingInfo.history as Array<{ note?: string; status?: string }>).slice(0, 3).map((item, idx) => (
-                                                        <p key={idx} className="text-xs text-gray-300">
-                                                            • {item.note || item.status}
-                                                        </p>
-                                                    ))}
-                                                </div>
-                                            )}
-                                        </div>
-                                    )}
-                                </div>
-                            </div>
-                        </div>
-
-                        {/* Tasting Journal */}
-                        <div>
-                            <h2 className="font-serif text-2xl text-white mb-6 flex items-center gap-3"><span className="w-8 h-[1px] bg-[#D4AF37]"></span>Jurnal Pencicipan</h2>
-                            {deliveryToReview && !isReviewSubmitted ? (
-                                <div className="bg-[#1a1a1a] border border-[#D4AF37] p-8 rounded-sm shadow-2xl relative animate-in fade-in">
-                                    <div className="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-transparent via-[#D4AF37] to-transparent opacity-50"></div>
-                                    <h3 className="font-serif text-xl text-white mb-2">Penilaian Kopi Bulan Ini</h3>
-                                    <p className="text-gray-400 text-xs mb-6 font-sans">Pengiriman: {formatDate(deliveryToReview.tanggal_kirim)}</p>
-                                    <div className="flex gap-2 mb-6 justify-center">
-                                        {[1, 2, 3, 4, 5].map((star) => (
-                                            <button key={star} onClick={() => setReviewRating(star)} className={`text-2xl transition-transform hover:scale-110 ${star <= reviewRating ? 'text-[#D4AF37]' : 'text-gray-700'}`}>★</button>
-                                        ))}
-                                    </div>
-                                    <textarea className="w-full bg-black/50 border border-gray-800 rounded p-4 text-sm text-gray-300 mb-6 h-24" placeholder="Ceritakan pengalaman rasa Anda..." value={reviewText} onChange={(e) => setReviewText(e.target.value)} />
-                                    <div className="flex flex-col gap-3">
-                                        <button onClick={() => handleSubmitReview(false)} disabled={submittingReview} className="w-full bg-[#D4AF37] text-black font-bold py-3 uppercase text-xs">KIRIM ULASAN</button>
-                                        <button onClick={() => handleSubmitReview(true)} disabled={submittingReview} className="w-full border border-gray-700 text-gray-400 font-bold py-3 uppercase text-xs hover:border-[#D4AF37] hover:text-[#D4AF37]">PERFECT MATCH! (5★)</button>
-                                    </div>
-                                </div>
-                            ) : (
-                                <div className="bg-[#111] p-8 border border-gray-800 rounded-sm flex flex-col items-center justify-center text-center h-full min-h-[300px] opacity-50">
-                                    <p className="font-serif text-gray-500 italic mb-2">&quot;Kopi adalah sebuah bahasa tersendiri.&quot;</p>
-                                    <div className="mt-8 border border-gray-800 px-6 py-2 rounded-full"><span className="text-[#D4AF37] text-xs font-bold uppercase tracking-widest">SEMUA JURNAL TELAH DIPERBARUI</span></div>
-                                </div>
-                            )}
-                        </div>
-                    </div>
-                ) : (
-                    /* --- LEAD / GUEST VIEW --- */
-                    <>
-                        <h1 className="font-serif text-3xl mb-8">Kopi Belahan Jiwa Anda</h1>
-                        {perfectMatch ? (
-                            <div className="bg-[#1a1a1a] border border-[#D4AF37] rounded-sm overflow-hidden flex flex-col md:flex-row shadow-2xl shadow-[#D4AF37]/5">
-                                <div className="p-8 md:p-12 md:w-2/3 flex flex-col justify-center">
-                                    <span className="text-[#D4AF37] font-sans text-xs font-bold tracking-[0.2em] mb-4 uppercase">REKOMENDASI TERBAIK</span>
-                                    <h2 className="font-serif text-4xl md:text-5xl text-white mb-2 leading-tight">{perfectMatch.nama_origin}</h2>
-                                    <div className="flex gap-2 mb-6">
-                                        {perfectMatch.metadata_rasa_kopi[0].tasting_notes.split(',').map((note, idx) => (
-                                            <span key={idx} className="bg-[#000] text-gray-300 text-[10px] px-2 py-1 rounded border border-[#333] uppercase tracking-wide">{note.trim()}</span>
-                                        ))}
-                                    </div>
-                                    <p className="text-gray-400 text-sm font-sans leading-relaxed mb-8 max-w-md">Kopi ini memiliki tingkat acidity dan body yang selaras dengan preferensi Anda.</p>
-                                    <button onClick={() => document.getElementById('pricing-section')?.scrollIntoView({ behavior: 'smooth' })} className="bg-[#D4AF37] hover:bg-[#b5952f] text-black w-full md:w-auto px-8 py-4 rounded font-bold uppercase tracking-widest text-sm transition-all">MULAI BERLANGGANAN</button>
-                                </div>
-                                <div className="bg-[#D4AF37] p-8 md:w-1/3 flex flex-col items-center justify-center text-black"><span className="font-serif text-6xl md:text-7xl font-black">{perfectMatch.score}%</span></div>
-                            </div>
-                        ) : (
-                            <div className="text-center text-gray-500 py-10 border border-dashed border-gray-800">
-                                <p className="mb-4">Belum ada profil rasa.</p>
-                                <button onClick={() => router.push('/quiz')} className="bg-[#D4AF37] text-black px-6 py-2 rounded font-bold uppercase text-xs">IKUTI KUIS</button>
-                            </div>
-                        )}
-
-                        {/* --- PAUSED STATE UI --- */}
-                        {(isPaused || isCancelled) && (
-                            <div className="max-w-2xl mx-auto text-center py-10 mt-10">
-                                <div className="bg-yellow-900/10 border border-yellow-600/30 p-10 rounded-sm">
-                                    <PauseCircle size={48} className="mx-auto text-yellow-500 mb-6" />
-                                    <h2 className="font-serif text-3xl text-yellow-500 mb-4">{isPaused ? 'Membership Dijeda' : 'Membership Non-Aktif'}</h2>
-                                    <button onClick={() => handleUpdateSubscription('Active')} className="bg-yellow-600 text-black px-8 py-3 rounded font-bold uppercase tracking-widest hover:bg-yellow-500 transition-colors">Aktifkan Kembali</button>
-                                </div>
-                            </div>
-                        )}
-
-                        {/* --- PRICING TIERS --- */}
-                        {!isPaused && !isCancelled && (
-                            <div id="pricing-section" className="mt-32 mb-16">
-                                <div className="text-center mb-16">
-                                    <span className="text-[#D4AF37] text-xs font-bold tracking-[0.3em] uppercase">PAKET BERLANGGANAN</span>
-                                    <h2 className="font-serif text-4xl mt-3 text-white">Pilih Perjalanan Anda</h2>
-                                </div>
-                                <div className="grid grid-cols-1 md:grid-cols-3 gap-8 items-start">
-                                    {/* TIER 1 */}
-                                    <div className="bg-[#111] border border-gray-800 p-8 rounded-sm hover:border-gray-600 transition-colors group relative">
-                                        <h3 className="font-serif text-2xl text-white mb-2">Penjelajah Akhir Pekan</h3>
-                                        <div className="text-[#D4AF37] font-serif text-3xl mb-6">Rp 189.000<span className="text-sm text-gray-500 font-sans">/bln</span></div>
-                                        <Link href="/checkout?tier=tier-1" className="block w-full text-center border border-gray-600 text-gray-300 py-4 uppercase tracking-widest text-xs font-bold hover:border-[#D4AF37] hover:text-[#D4AF37] transition-all">PILIH PAKET INI</Link>
-                                    </div>
-                                    {/* TIER 2 */}
-                                    <div className="bg-[#111] border-2 border-[#D4AF37] p-10 rounded-sm relative transform md:-translate-y-4">
-                                        <div className="absolute top-0 left-1/2 transform -translate-x-1/2 -translate-y-1/2"><span className="bg-[#D4AF37] text-black text-[10px] font-bold px-4 py-1 rounded-full uppercase tracking-widest">PALING POPULER</span></div>
-                                        <h3 className="font-serif text-3xl text-white mb-2">Ritual Harian</h3>
-                                        <div className="text-white font-serif text-4xl mb-8">Rp 289.000<span className="text-sm text-gray-500 font-sans">/bln</span></div>
-                                        <Link href="/checkout?tier=tier-2" className="block w-full text-center bg-[#D4AF37] text-black py-5 uppercase tracking-widest text-sm font-bold hover:bg-[#b5952f] transition-all">PILIH PAKET INI</Link>
-                                    </div>
-                                    {/* TIER 3 */}
-                                    <div className="bg-[#111] border border-[#D4AF37]/40 p-8 rounded-sm hover:border-[#D4AF37] transition-colors">
-                                        <h3 className="font-serif text-2xl text-white mb-2">Circle Kurator</h3>
-                                        <div className="text-[#D4AF37] font-serif text-3xl mb-6">Rp 450.000<span className="text-sm text-gray-500 font-sans">/bln</span></div>
-                                        <div className="border border-dashed border-[#D4AF37]/50 bg-[#D4AF37]/5 p-4 mb-6 rounded text-center"><p className="text-[#D4AF37] text-[10px] uppercase font-bold tracking-wider mb-1">✨ HADIAH EKSKLUSIF</p><p className="text-gray-300 text-xs font-serif italic">Satu Paket Tradisi &quot;Kawa Daun&quot;</p></div>
-                                        <Link href="/checkout?tier=tier-3" className="block w-full text-center border border-[#D4AF37] text-[#D4AF37] py-4 uppercase tracking-widest text-xs font-bold hover:bg-[#D4AF37] hover:text-black transition-all">GABUNG KE CIRCLE INI</Link>
-                                    </div>
-                                </div>
-                            </div>
-                        )}
-                    </>
-                )}
-            </div>
-
-            {/* MODALS */}
-            {showManageModal && (
-                <div className="fixed inset-0 bg-black/90 z-[60] flex items-center justify-center p-4">
-                    <div className="bg-[#1a1a1a] border border-gray-800 p-8 max-w-md w-full relative rounded-sm shadow-2xl">
-                        <button onClick={() => setShowManageModal(false)} className="absolute top-4 right-4 text-gray-500 hover:text-white"><X size={20} /></button>
-                        {manageStep === 'MENU' ? (
-                            <>
-                                <h3 className="font-serif text-2xl text-white mb-2">Atur Langganan</h3>
-                                <p className="text-gray-400 text-sm mb-8">Paket Aktif: <span className="text-[#D4AF37]">{subscription?.paket_langganan?.nama_tier || 'Standard'}</span></p>
-                                <div className="space-y-4">
-                                    <button onClick={() => handleUpdateSubscription('Paused')} disabled={isUpdatingSub} className="w-full flex items-center justify-center gap-3 bg-[#111] border border-gray-700 hover:border-yellow-500 text-gray-300 hover:text-yellow-500 py-4 rounded transition-all group disabled:opacity-50">
-                                        <PauseCircle className="group-hover:text-yellow-500" /><div className="text-left"><span className="block text-sm font-bold uppercase">Jeda Langganan (Pause)</span><span className="block text-[10px] text-gray-500">Lewati pengiriman bulan depan tanpa biaya.</span></div>
-                                    </button>
-                                    <button onClick={() => setManageStep('CONFIRM_CANCEL')} disabled={isUpdatingSub} className="w-full flex items-center justify-center gap-3 bg-[#111] border border-gray-700 hover:border-red-500 text-gray-300 hover:text-red-500 py-4 rounded transition-all group disabled:opacity-50">
-                                        <X className="group-hover:text-red-500" /><div className="text-left"><span className="block text-sm font-bold uppercase">Batalkan Langganan</span><span className="block text-[10px] text-gray-500">Berhenti berlangganan sepenuhnya.</span></div>
-                                    </button>
-                                </div>
-                            </>
-                        ) : (
-                            <div className="text-center">
-                                <div className="w-16 h-16 bg-yellow-900/20 rounded-full flex items-center justify-center mx-auto mb-6"><PauseCircle size={32} className="text-[#D4AF37]" /></div>
-                                <h3 className="font-serif text-2xl text-white mb-4">Tunggu Sebentar...</h3>
-                                <p className="text-gray-300 text-sm leading-relaxed mb-8">Anda bisa <span className="text-[#D4AF37] font-bold">Menjeda (Pause)</span> tanpa kehilangan riwayat.</p>
-                                <div className="space-y-3">
-                                    <button onClick={() => handleUpdateSubscription('Paused')} disabled={isUpdatingSub} className="w-full bg-[#D4AF37] hover:bg-[#b5952f] text-black font-bold py-3 uppercase tracking-widest text-xs transition-all disabled:opacity-50">Ya, Jeda Saja (Recommended)</button>
-                                    <button onClick={() => handleUpdateSubscription('Cancelled')} disabled={isUpdatingSub} className="w-full bg-transparent border border-red-900/50 text-red-500 hover:bg-red-900/20 font-bold py-3 uppercase tracking-widest text-xs transition-all disabled:opacity-50">Tetap Batalkan</button>
-                                </div>
-                                <button onClick={() => setManageStep('MENU')} className="mt-6 text-gray-500 text-xs hover:text-white underline cursor-pointer">Kembali</button>
-                            </div>
-                        )}
-                    </div>
-                </div>
-            )}
-
-            {showCalibrationPrompt && (
-                <div className="fixed inset-0 bg-black/90 z-50 flex items-center justify-center p-6">
-                    <div className="bg-[#1a1a1a] border border-[#D4AF37] p-8 max-w-md w-full text-center shadow-lg rounded-sm">
-                        <h3 className="font-serif text-2xl text-[#D4AF37] mb-2">Mari Kalibrasi Ulang</h3>
-                        <p className="text-gray-400 text-sm mb-6">Kami akan menyesuaikan preferensi agar kopi berikutnya lebih pas.</p>
-                        <div className="space-y-3">
-                            <button onClick={handleCalibrationRedirect} className="w-full bg-[#D4AF37] text-black font-bold py-3 uppercase text-xs">AMBIL ULANG KUIS</button>
-                            <button onClick={() => { setShowCalibrationPrompt(false); router.refresh(); }} className="w-full border border-gray-700 text-gray-500 hover:text-white font-bold py-3 uppercase text-xs">NANTI SAJA</button>
-                        </div>
-                    </div>
-                </div>
-            )}
+      <section className="bv-paper-texture min-h-[70vh] flex items-center justify-center px-6">
+        <div className="bv-card px-6 py-4 rounded-[4px] font-mono text-xs uppercase tracking-[0.18em] text-[var(--ink-soft)]">
+          Memuat Data Dasbor Anda...
         </div>
+      </section>
     );
+  }
+
+  // === ADMIN EXECUTIVE VIEW ===
+  if (isAdmin) {
+    return (
+      <section className="bv-paper-texture py-10 sm:py-12 px-4 sm:px-6 lg:px-8">
+        <div className="max-w-7xl mx-auto space-y-10">
+          <div className="border-b border-[var(--line)] pb-6 flex flex-wrap items-end justify-between gap-4">
+            <div className="space-y-2">
+              <p className="font-mono text-xs uppercase tracking-[0.18em] text-[var(--accent)] font-medium">
+                Ringkasan Keuangan &amp; Operasional
+              </p>
+              <h1 className="font-serif text-[var(--t-xl)] font-bold text-[var(--ink)]">
+                Dasbor Eksekutif BeanVoyage
+              </h1>
+            </div>
+            <div className="flex items-center gap-3">
+              <Link
+                href="/admin"
+                className="bv-btn px-5 py-2.5 rounded-[4px] text-xs font-semibold uppercase tracking-[0.14em]"
+              >
+                Kelola Logistik <ArrowRight className="w-4 h-4" />
+              </Link>
+              <LogoutButton />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-5">
+            <div className="bv-card p-6 rounded-[4px] border-l-4 border-l-[var(--accent)] space-y-3">
+              <div className="flex justify-between items-start">
+                <div className="p-2.5 bg-[var(--accent)]/10 rounded-full text-[var(--accent)]">
+                  <DollarSign size={20} aria-hidden="true" />
+                </div>
+                <span className="font-mono text-[11px] font-semibold text-[var(--botanical)] bg-[var(--botanical)]/10 px-2.5 py-0.5 rounded-full inline-flex items-center gap-1 bv-tabular">
+                  <TrendingUp size={11} aria-hidden="true" /> +12%
+                </span>
+              </div>
+              <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-[var(--muted)]">
+                Total Estimasi Pendapatan
+              </p>
+              <h2 className="font-serif text-2xl sm:text-3xl font-bold text-[var(--ink)] bv-tabular">
+                {new Intl.NumberFormat('id-ID', {
+                  style: 'currency',
+                  currency: 'IDR',
+                  maximumFractionDigits: 0,
+                }).format(adminStats.mrr)}
+              </h2>
+              <p className="text-xs text-[var(--muted)]">Pendapatan Bulanan Berulang (MRR)</p>
+            </div>
+
+            <div className="bv-card p-6 rounded-[4px] space-y-3">
+              <div className="p-2.5 bg-[var(--surface)] rounded-full text-[var(--ink)] w-fit">
+                <Users size={20} aria-hidden="true" />
+              </div>
+              <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-[var(--muted)]">
+                Pelanggan Aktif
+              </p>
+              <h2 className="font-serif text-3xl font-bold text-[var(--ink)] bv-tabular">
+                {adminStats.activeMembers}
+              </h2>
+              <p className="text-xs text-[var(--muted)]">Anggota Langganan Terverifikasi</p>
+            </div>
+
+            <div className="bv-card p-6 rounded-[4px] space-y-3">
+              <div className="flex justify-between items-start">
+                <div className="p-2.5 bg-[var(--accent)]/10 rounded-full text-[var(--accent)]">
+                  <Package size={20} aria-hidden="true" />
+                </div>
+                {adminStats.pendingShipments > 0 && (
+                  <span className="font-mono text-[10px] font-semibold text-[var(--accent)] bg-[var(--accent)]/10 px-2.5 py-0.5 rounded-full">
+                    Butuh Proses
+                  </span>
+                )}
+              </div>
+              <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-[var(--muted)]">
+                Antrean Pengiriman
+              </p>
+              <h2 className="font-serif text-3xl font-bold text-[var(--ink)] bv-tabular">
+                {adminStats.pendingShipments}
+              </h2>
+              <p className="text-xs text-[var(--muted)]">Menunggu Resi &amp; Pengiriman</p>
+            </div>
+
+            <div className="bv-card p-6 rounded-[4px] space-y-3">
+              <div className="p-2.5 bg-[var(--botanical)]/10 rounded-full text-[var(--botanical)] w-fit">
+                <Star size={20} aria-hidden="true" />
+              </div>
+              <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-[var(--muted)]">
+                Rata-Rata Kepuasan
+              </p>
+              <h2 className="font-serif text-3xl font-bold text-[var(--ink)] bv-tabular">
+                4.8<span className="text-lg text-[var(--muted)] font-normal">/5.0</span>
+              </h2>
+              <p className="text-xs text-[var(--muted)]">Berdasarkan Ulasan Pelanggan</p>
+            </div>
+          </div>
+
+          <div className="bv-card p-6 sm:p-8 rounded-[4px] space-y-6">
+            <h2 className="font-serif text-2xl font-bold text-[var(--ink)] border-b border-[var(--line)] pb-3 inline-block">
+              Tren Pertumbuhan Mingguan
+            </h2>
+            <div className="relative h-60 w-full border-b border-[var(--line)] flex items-end justify-between gap-3 px-2 sm:px-4 pt-6">
+              {[45, 62, 38, 78, 55, 92, 70].map((h, i) => (
+                <div key={i} className="group relative flex-1 h-full flex items-end cursor-pointer">
+                  <div
+                    className="w-full bg-[var(--accent)]/75 group-hover:bg-[var(--ink)] rounded-t-[3px] transition-all duration-300"
+                    style={{ height: `${h}%` }}
+                  >
+                    <div className="absolute -top-9 left-1/2 -translate-x-1/2 bg-[var(--ink)] text-[var(--ground)] font-mono text-[10px] px-2.5 py-1 rounded opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none whitespace-nowrap bv-tabular">
+                      {h}%
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+            <div className="flex justify-between px-2 sm:px-4 font-mono text-[11px] text-[var(--muted)] uppercase tracking-widest">
+              <span>Sen</span>
+              <span>Sel</span>
+              <span>Rab</span>
+              <span>Kam</span>
+              <span>Jum</span>
+              <span>Sab</span>
+              <span>Min</span>
+            </div>
+          </div>
+
+          <Link
+            href="/admin"
+            className="bv-card group flex items-center justify-between p-6 sm:p-8 rounded-[4px]"
+          >
+            <div className="flex items-center gap-5">
+              <div className="p-4 rounded-full bg-[var(--surface)] text-[var(--ink)] group-hover:bg-[var(--ink)] group-hover:text-[var(--ground)] transition-colors">
+                <Activity size={26} aria-hidden="true" />
+              </div>
+              <div>
+                <h2 className="font-serif text-2xl font-bold text-[var(--ink)] group-hover:text-[var(--accent)] transition-colors">
+                  Pusat Kendali Logistik
+                </h2>
+                <p className="text-sm text-[var(--ink-soft)] mt-1">
+                  Kelola pesanan masuk, input nomor resi ekspedisi, dan pantau status pengiriman.
+                </p>
+              </div>
+            </div>
+            <ArrowRight
+              size={24}
+              className="text-[var(--ink)] group-hover:translate-x-1.5 transition-transform shrink-0"
+              aria-hidden="true"
+            />
+          </Link>
+        </div>
+      </section>
+    );
+  }
+
+  const isActiveMember = subscription?.status_aktif === 'Active';
+  const isPaused = subscription?.status_aktif === 'Paused';
+  const isCancelled = subscription?.status_aktif === 'Cancelled';
+
+  // === CUSTOMER E-CRM VIEW ===
+  return (
+    <section className="bv-paper-texture py-10 sm:py-12 px-4 sm:px-6 lg:px-8">
+      <div className="max-w-6xl mx-auto space-y-12">
+        <div className="border-b border-[var(--line)] pb-6 flex flex-wrap items-end justify-between gap-4">
+          <div className="space-y-1.5">
+            <p className="font-mono text-xs uppercase tracking-[0.16em] text-[var(--muted)]">
+              Paket Aktif:{' '}
+              <strong className="text-[var(--botanical)] font-semibold">
+                {subscription?.paket_langganan?.nama_tier ||
+                  subscription?.tier_id ||
+                  'Belum Berlangganan'}
+              </strong>
+            </p>
+            <h1 className="font-serif text-[var(--t-xl)] font-bold text-[var(--ink)]">
+              Selamat Datang,{' '}
+              <span className="italic font-normal text-[var(--accent)]">
+                {userData?.nama_lengkap || 'Pelanggan'}
+              </span>
+            </h1>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3">
+            {!isAdmin && subscription && (
+              <button
+                type="button"
+                onClick={() => {
+                  setManageStep('MENU');
+                  setShowManageModal(true);
+                }}
+                className="bv-btn-outline px-4 py-2 rounded-[4px] text-xs font-semibold uppercase tracking-[0.12em] cursor-pointer"
+              >
+                <Settings size={14} aria-hidden="true" /> Atur Langganan
+              </button>
+            )}
+            <LogoutButton />
+          </div>
+        </div>
+
+        {isActiveMember ? (
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
+            {/* Shipment Timeline & Tracking */}
+            <div className="space-y-4">
+              <h2 className="font-serif text-2xl font-bold text-[var(--ink)] flex items-center gap-3">
+                <span className="w-6 h-[1.5px] bg-[var(--accent)]" aria-hidden="true" />
+                Pengiriman Saat Ini
+              </h2>
+
+              <div className="bv-card p-6 sm:p-8 rounded-[4px] space-y-7">
+                <div>
+                  {lastShipment?.status !== 'Delivered' ? (
+                    <>
+                      <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-[var(--muted)] mb-1">
+                        Estimasi Tiba
+                      </p>
+                      <p className="font-serif text-2xl font-bold text-[var(--ink)] bv-tabular">
+                        {formatDate(lastShipment?.tanggal_kirim, 3)}
+                      </p>
+                    </>
+                  ) : (
+                    <>
+                      <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-[var(--muted)] mb-1">
+                        Status Pengiriman
+                      </p>
+                      <p className="font-serif text-2xl font-bold text-[var(--botanical)]">
+                        Sudah Tiba · Siap Diseduh
+                      </p>
+                    </>
+                  )}
+                </div>
+
+                <div className="space-y-4">
+                  <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-[var(--muted)]">
+                    Tahap Pemrosesan
+                  </p>
+                  <div className="relative pt-6 pb-8">
+                    <div className="absolute top-6 left-0 w-full h-[2px] bg-[var(--line)]" />
+                    <div
+                      className="absolute top-6 left-0 h-[2px] bg-[var(--accent)] transition-all duration-700"
+                      style={{ width: getProgressWidth(lastShipment?.status) }}
+                    />
+
+                    <div className="absolute top-6 left-0 -translate-y-1/2">
+                      <div className="w-4 h-4 rounded-full bg-[var(--accent)] border-2 border-[var(--ground)]" />
+                      <span className="absolute top-6 left-0 font-mono text-[10px] uppercase font-semibold text-[var(--accent)]">
+                        Dikemas
+                      </span>
+                    </div>
+
+                    <div className="absolute top-6 left-1/2 -translate-x-1/2 -translate-y-1/2">
+                      <div
+                        className={`w-4 h-4 rounded-full border-2 ${
+                          ['Shipped', 'Delivered'].includes(lastShipment?.status || '')
+                            ? 'bg-[var(--accent)] border-[var(--accent)]'
+                            : 'bg-[var(--ground)] border-[var(--line)]'
+                        }`}
+                      />
+                      <span className="absolute top-6 left-1/2 -translate-x-1/2 font-mono text-[10px] uppercase font-semibold text-[var(--muted)]">
+                        Dikirim
+                      </span>
+                    </div>
+
+                    <div className="absolute top-6 right-0 -translate-y-1/2">
+                      <div
+                        className={`w-4 h-4 rounded-full border-2 flex items-center justify-center ${
+                          lastShipment?.status === 'Delivered'
+                            ? 'bg-[var(--botanical)] border-[var(--botanical)] text-[#FFFDF8]'
+                            : 'bg-[var(--ground)] border-[var(--line)]'
+                        }`}
+                      >
+                        {lastShipment?.status === 'Delivered' && <Check className="w-3 h-3" />}
+                      </div>
+                      <span className="absolute top-6 right-0 font-mono text-[10px] uppercase font-semibold text-[var(--muted)]">
+                        Diterima
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-[var(--line)]">
+                  {lastShipment?.nomor_resi && (
+                    <button
+                      type="button"
+                      onClick={handleTrackLastShipment}
+                      disabled={trackingLoading}
+                      className="bv-btn-outline px-4 py-2 rounded-[4px] font-mono text-xs cursor-pointer"
+                    >
+                      <Truck className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>
+                        {trackingLoading ? 'Melacak...' : `Resi: ${lastShipment.nomor_resi}`}
+                      </span>
+                    </button>
+                  )}
+
+                  {lastShipment?.stok_kopi && (
+                    <Link
+                      href={`/story/${lastShipment.stok_kopi.coffee_id}`}
+                      className="bv-btn px-4 py-2 rounded-[4px] text-xs font-semibold uppercase tracking-[0.12em] ml-auto"
+                    >
+                      Cerita: {lastShipment.stok_kopi.nama_origin}
+                    </Link>
+                  )}
+                </div>
+
+                {trackingInfo && (
+                  <div className="p-4 bg-[var(--ground)] border border-[var(--line)] rounded-[4px] space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--accent)]">
+                        Status Pelacakan Resi
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setTrackingInfo(null)}
+                        className="bv-inline-link px-2 text-xs cursor-pointer"
+                      >
+                        Tutup
+                      </button>
+                    </div>
+                    <p className="text-xs text-[var(--ink)]">
+                      Resi:{' '}
+                      <span className="font-mono font-semibold text-[var(--botanical)]">
+                        {String(trackingInfo.waybill_id || lastShipment?.nomor_resi || '-')}
+                      </span>
+                    </p>
+                    {Array.isArray(trackingInfo.history) && trackingInfo.history.length > 0 && (
+                      <div className="space-y-1.5 pt-2 border-t border-[var(--line)]">
+                        {(trackingInfo.history as Array<{ note?: string; status?: string }>)
+                          .slice(0, 3)
+                          .map((item, idx) => (
+                            <p key={idx} className="text-xs text-[var(--ink-soft)]">
+                              · {item.note || item.status}
+                            </p>
+                          ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Tasting Journal */}
+            <div className="space-y-4">
+              <h2 className="font-serif text-2xl font-bold text-[var(--ink)] flex items-center gap-3">
+                <span className="w-6 h-[1.5px] bg-[var(--botanical)]" aria-hidden="true" />
+                Jurnal Pencicipan
+              </h2>
+
+              {deliveryToReview && !isReviewSubmitted ? (
+                <div className="bv-card p-6 sm:p-8 rounded-[4px] space-y-5 border-t-4 border-t-[var(--accent)]">
+                  <div>
+                    <h3 className="font-serif text-xl font-bold text-[var(--ink)]">
+                      Penilaian Kopi Bulan Ini
+                    </h3>
+                    <p className="text-xs text-[var(--muted)] mt-1">
+                      Pengiriman: {formatDate(deliveryToReview.tanggal_kirim)}
+                    </p>
+                  </div>
+
+                  <div className="flex gap-2 justify-center py-2">
+                    {[1, 2, 3, 4, 5].map((star) => (
+                      <button
+                        type="button"
+                        key={star}
+                        onClick={() => setReviewRating(star)}
+                        aria-label={`Beri ${star} bintang`}
+                        className={`min-w-[44px] min-h-[44px] text-2xl rounded-[4px] transition-transform hover:scale-110 cursor-pointer ${
+                          star <= reviewRating ? 'text-[var(--accent)]' : 'text-[var(--line)]'
+                        }`}
+                      >
+                        ★
+                      </button>
+                    ))}
+                  </div>
+
+                  <div>
+                    <label htmlFor="review-notes" className="sr-only">
+                      Catatan ulasan rasa kopi
+                    </label>
+                    <textarea
+                      id="review-notes"
+                      className="w-full bg-[var(--ground)] border border-[var(--line)] focus:border-[var(--ink)] rounded-[4px] p-3.5 text-sm text-[var(--ink)] placeholder:text-[var(--muted)] h-24 outline-none"
+                      placeholder="Ceritakan pengalaman rasa seduhan Anda..."
+                      value={reviewText}
+                      onChange={(e) => setReviewText(e.target.value)}
+                    />
+                  </div>
+
+                  <div className="flex flex-col gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => handleSubmitReview(false)}
+                      disabled={submittingReview}
+                      className="bv-btn w-full py-3 rounded-[4px] font-semibold uppercase text-xs tracking-[0.14em] cursor-pointer"
+                    >
+                      Kirim Ulasan
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleSubmitReview(true)}
+                      disabled={submittingReview}
+                      className="bv-btn-outline w-full py-3 rounded-[4px] font-semibold uppercase text-xs tracking-[0.14em] cursor-pointer"
+                    >
+                      Sangat Cocok (5 Bintang)
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="bv-card p-8 rounded-[4px] flex flex-col items-center justify-center text-center min-h-[280px] space-y-4">
+                  <p className="font-serif italic text-lg text-[var(--ink-soft)]">
+                    &ldquo;Setiap cangkir adalah catatan perjalanan kebun Nusantara.&rdquo;
+                  </p>
+                  <span className="px-4 py-1.5 rounded-full border border-[var(--line)] bg-[var(--ground)] font-mono text-[11px] uppercase tracking-[0.14em] text-[var(--botanical)] font-medium">
+                    Semua Jurnal Sudah Diperbarui
+                  </span>
+                  <Link
+                    href="/quiz"
+                    className="bv-inline-link px-2 text-xs font-semibold uppercase tracking-[0.12em]"
+                  >
+                    Kalibrasi Ulang Preferensi Rasa
+                  </Link>
+                </div>
+              )}
+            </div>
+          </div>
+        ) : (
+          /* LEAD / SUBSCRIPTION PICKER */
+          <div className="space-y-14">
+            <div className="space-y-5">
+              <h2 className="font-serif text-2xl sm:text-3xl font-bold text-[var(--ink)]">
+                Rekomendasi Origin Paling Selaras
+              </h2>
+
+              {perfectMatch ? (
+                <div className="bv-card rounded-[4px] overflow-hidden grid grid-cols-1 md:grid-cols-12">
+                  <div className="p-7 sm:p-10 md:col-span-8 space-y-5">
+                    <span className="inline-flex items-center gap-1.5 font-mono text-xs uppercase tracking-[0.16em] text-[var(--accent)] font-semibold">
+                      <Sparkles className="w-3.5 h-3.5" aria-hidden="true" /> Hasil Kuis Palate Anda
+                    </span>
+                    <h3 className="font-serif text-3xl sm:text-4xl font-bold text-[var(--ink)]">
+                      {perfectMatch.nama_origin}
+                    </h3>
+                    <div className="flex flex-wrap gap-2">
+                      {perfectMatch.metadata_rasa_kopi[0].tasting_notes
+                        .split(',')
+                        .map((note, idx) => (
+                          <span
+                            key={idx}
+                            className="bg-[var(--ground)] text-[var(--ink-soft)] text-xs px-3 py-1 rounded-full border border-[var(--line)]"
+                          >
+                            {note.trim()}
+                          </span>
+                        ))}
+                    </div>
+                    <p className="text-sm text-[var(--ink-soft)] leading-relaxed max-w-lg">
+                      Profil keasaman dan kekentalan origin ini memiliki jarak rasa terdekat dengan hasil kuis Anda.
+                    </p>
+                    <div className="flex flex-wrap gap-3 pt-1">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          document
+                            .getElementById('pricing-section')
+                            ?.scrollIntoView({ behavior: 'smooth' })
+                        }
+                        className="bv-btn px-7 py-3 rounded-[4px] font-semibold uppercase tracking-[0.14em] text-xs cursor-pointer"
+                      >
+                        Mulai Berlangganan
+                      </button>
+                      <Link
+                        href={`/story/${perfectMatch.coffee_id}`}
+                        className="bv-btn-outline px-6 py-3 rounded-[4px] font-semibold uppercase tracking-[0.14em] text-xs"
+                      >
+                        Baca Kisah Origin
+                      </Link>
+                    </div>
+                  </div>
+
+                  <div className="md:col-span-4 bg-[#1A1410] text-[#FAF7F0] p-8 flex flex-col items-center justify-center text-center space-y-2">
+                    <span className="font-mono text-xs uppercase tracking-[0.18em] text-[#F2D98A]">
+                      Skor Kecocokan
+                    </span>
+                    <span className="font-serif text-6xl font-bold text-[#FFFDF8] bv-tabular">
+                      {perfectMatch.score}%
+                    </span>
+                  </div>
+                </div>
+              ) : (
+                <div className="bv-card border-dashed p-10 text-center rounded-[4px] space-y-4">
+                  <p className="text-sm text-[var(--ink-soft)]">
+                    Anda belum menyimpan profil kalibrasi rasa kopi.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => router.push('/quiz')}
+                    className="bv-btn px-6 py-3 rounded-[4px] text-xs font-semibold uppercase tracking-[0.14em] cursor-pointer"
+                  >
+                    Ikuti Kuis Rasa Sekarang
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {(isPaused || isCancelled) && (
+              <div className="bv-card max-w-2xl mx-auto p-8 rounded-[4px] text-center space-y-4 border-l-4 border-l-[var(--brass)]">
+                <PauseCircle size={40} className="mx-auto text-[var(--brass)]" aria-hidden="true" />
+                <h2 className="font-serif text-2xl sm:text-3xl font-bold text-[var(--ink)]">
+                  {isPaused ? 'Langganan Sedang Dijeda' : 'Langganan Tidak Aktif'}
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => handleUpdateSubscription('Active')}
+                  className="bv-btn px-7 py-3 rounded-[4px] text-xs font-semibold uppercase tracking-[0.14em] cursor-pointer"
+                >
+                  Aktifkan Kembali Langganan
+                </button>
+              </div>
+            )}
+
+            {!isPaused && !isCancelled && (
+              <div id="pricing-section" className="space-y-10 pt-4">
+                <div className="text-center space-y-2">
+                  <p className="font-mono text-xs uppercase tracking-[0.18em] text-[var(--accent)] font-medium">
+                    Paket Berlangganan Bulanan
+                  </p>
+                  <h2 className="font-serif text-3xl sm:text-4xl font-bold text-[var(--ink)]">
+                    Pilih Ritme Pengiriman Anda
+                  </h2>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-6 items-stretch">
+                  {Object.values(SUBSCRIPTION_TIERS).map((tier) => {
+                    const isPopular = tier.tier_id === 'tier-2';
+                    const isCurator = tier.tier_id === 'tier-3';
+                    return (
+                      <div
+                        key={tier.tier_id}
+                        className={`bv-card p-7 sm:p-8 rounded-[4px] flex flex-col justify-between gap-6 ${
+                          isPopular ? 'border-2 border-[var(--accent)] shadow-lg' : ''
+                        }`}
+                      >
+                        <div className="space-y-3">
+                          {isPopular && (
+                            <span className="inline-block px-3 py-1 rounded-full bg-[var(--accent)] text-[#FFFDF8] font-mono text-[10px] font-semibold uppercase tracking-[0.14em]">
+                              Paling Populer
+                            </span>
+                          )}
+                          <h3 className="font-serif text-2xl font-bold text-[var(--ink)]">
+                            {tier.nama_tier}
+                          </h3>
+                          <p className="text-sm text-[var(--ink-soft)]">{tier.deskripsi}</p>
+                          <div className="pt-2 font-serif text-3xl font-bold text-[var(--ink)] bv-tabular">
+                            {formatRupiah(tier.harga_bulanan)}
+                            <span className="text-xs font-sans font-normal text-[var(--muted)]">
+                              {' '}
+                              / bulan
+                            </span>
+                          </div>
+                          {isCurator && (
+                            <div className="p-3 rounded-[4px] border border-dashed border-[var(--brass)] bg-[var(--surface)] text-xs text-[var(--ink)]">
+                              <strong className="font-semibold text-[var(--brass)]">
+                                Bonus Eksklusif:
+                              </strong>{' '}
+                              Termasuk paket tradisi seduhan Kawa Daun.
+                            </div>
+                          )}
+                        </div>
+
+                        <Link
+                          href={`/checkout?tier=${tier.tier_id}`}
+                          className={`${
+                            isPopular ? 'bv-btn' : 'bv-btn-outline'
+                          } w-full py-3.5 rounded-[4px] font-semibold uppercase tracking-[0.14em] text-xs`}
+                        >
+                          {isCurator ? 'Gabung ke Circle Ini' : 'Pilih Paket Ini'}
+                        </Link>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* MANAGE SUBSCRIPTION MODAL */}
+      {showManageModal && (
+        <div className="fixed inset-0 bg-[#1A1410]/70 z-[60] flex items-center justify-center p-4 backdrop-blur-xs">
+          <div className="bv-card bg-[var(--surface-card)] p-6 sm:p-8 max-w-md w-full relative rounded-[4px] space-y-6">
+            <button
+              type="button"
+              onClick={() => setShowManageModal(false)}
+              aria-label="Tutup pengaturan langganan"
+              className="absolute top-4 right-4 min-w-[44px] min-h-[44px] flex items-center justify-center text-[var(--muted)] hover:text-[var(--ink)] cursor-pointer"
+            >
+              <X size={20} />
+            </button>
+
+            {manageStep === 'MENU' ? (
+              <>
+                <div>
+                  <h3 className="font-serif text-2xl font-bold text-[var(--ink)]">Atur Langganan</h3>
+                  <p className="text-sm text-[var(--ink-soft)] mt-1">
+                    Paket Aktif:{' '}
+                    <strong className="text-[var(--accent)]">
+                      {subscription?.paket_langganan?.nama_tier || 'Standar'}
+                    </strong>
+                  </p>
+                </div>
+
+                <div className="space-y-3">
+                  <button
+                    type="button"
+                    onClick={() => handleUpdateSubscription('Paused')}
+                    disabled={isUpdatingSub}
+                    className="bv-btn-outline w-full justify-start p-4 rounded-[4px] text-left cursor-pointer disabled:opacity-50"
+                  >
+                    <PauseCircle className="w-5 h-5 shrink-0" aria-hidden="true" />
+                    <div>
+                      <span className="block text-xs font-bold uppercase tracking-wider">
+                        Jeda Langganan (Pause)
+                      </span>
+                      <span className="block text-[11px] opacity-80">
+                        Lewati pengiriman bulan depan tanpa biaya tambahan.
+                      </span>
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setManageStep('CONFIRM_CANCEL')}
+                    disabled={isUpdatingSub}
+                    className="w-full flex items-center gap-3 p-4 rounded-[4px] border border-red-300 bg-red-50 text-red-900 hover:bg-red-100 transition-colors text-left cursor-pointer disabled:opacity-50"
+                  >
+                    <X className="w-5 h-5 shrink-0" aria-hidden="true" />
+                    <div>
+                      <span className="block text-xs font-bold uppercase tracking-wider">
+                        Batalkan Langganan
+                      </span>
+                      <span className="block text-[11px] text-red-700">
+                        Hentikan langganan bulanan Anda sepenuhnya.
+                      </span>
+                    </div>
+                  </button>
+                </div>
+              </>
+            ) : (
+              <div className="text-center space-y-5">
+                <div className="w-14 h-14 bg-[var(--surface)] rounded-full flex items-center justify-center mx-auto">
+                  <PauseCircle size={28} className="text-[var(--brass)]" aria-hidden="true" />
+                </div>
+                <h3 className="font-serif text-2xl font-bold text-[var(--ink)]">
+                  Tunggu Sebentar
+                </h3>
+                <p className="text-sm text-[var(--ink-soft)] leading-relaxed">
+                  Anda dapat <strong className="text-[var(--ink)]">Menjeda (Pause)</strong> kapan saja tanpa kehilangan riwayat profil rasa Anda.
+                </p>
+                <div className="space-y-2.5">
+                  <button
+                    type="button"
+                    onClick={() => handleUpdateSubscription('Paused')}
+                    disabled={isUpdatingSub}
+                    className="bv-btn w-full py-3 rounded-[4px] text-xs font-semibold uppercase tracking-[0.14em] cursor-pointer disabled:opacity-50"
+                  >
+                    Ya, Jeda Langganan Saja
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleUpdateSubscription('Cancelled')}
+                    disabled={isUpdatingSub}
+                    className="w-full py-3 rounded-[4px] border border-red-300 text-red-800 hover:bg-red-50 text-xs font-semibold uppercase tracking-[0.14em] cursor-pointer disabled:opacity-50"
+                  >
+                    Tetap Batalkan
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setManageStep('MENU')}
+                  className="bv-inline-link px-3 text-xs cursor-pointer"
+                >
+                  Kembali
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* RECALIBRATION PROMPT MODAL */}
+      {showCalibrationPrompt && (
+        <div className="fixed inset-0 bg-[#1A1410]/70 z-[60] flex items-center justify-center p-4 backdrop-blur-xs">
+          <div className="bv-card bg-[var(--surface-card)] p-7 max-w-md w-full text-center rounded-[4px] space-y-5">
+            <h3 className="font-serif text-2xl font-bold text-[var(--ink)]">
+              Mari Kalibrasi Ulang Selera Anda
+            </h3>
+            <p className="text-sm text-[var(--ink-soft)] leading-relaxed">
+              Terima kasih atas ulasannya. Kami siap menyesuaikan parameter rasa agar pilihan kopi berikutnya lebih pas untuk Anda.
+            </p>
+            <div className="space-y-2.5">
+              <button
+                type="button"
+                onClick={handleCalibrationRedirect}
+                className="bv-btn w-full py-3 rounded-[4px] text-xs font-semibold uppercase tracking-[0.14em] cursor-pointer"
+              >
+                Ambil Ulang Kuis Rasa
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowCalibrationPrompt(false);
+                  router.refresh();
+                }}
+                className="bv-btn-outline w-full py-3 rounded-[4px] text-xs font-semibold uppercase tracking-[0.14em] cursor-pointer"
+              >
+                Nanti Saja
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </section>
+  );
 }

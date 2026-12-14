@@ -1,50 +1,306 @@
 @import "tailwindcss";
 
 :root {
-  /* Luxury Theme Colors */
-  --background: #0a0a0a;
-  /* Deep Charcoal/Black */
-  --foreground: #D4AF37;
-  /* Metallic Gold */
-  --surface: #1a1a1a;
-  /* Dark Grey for Cards */
-  --primary: #0a0a0a;
-  --accent: #D4AF37;
+  /* Warm Editorial Craft Palette (aligned with beanvoyage-logo-light.svg) */
+  --ground: #FAF7F0;
+  --surface: #F2ECE0;
+  --surface-card: #FFFDF8;
+  --ink: #1A1410;
+  --ink-soft: #463A31;
+  --muted: #63554A;
+  --line: #D9CEBC;
+  --accent: #A64B2A;
+  --accent-hover: #8B3B1E;
+  --botanical: #2E5238;
+  --brass: #8C6414;
+  --curtain: #1A1410;
+
+  /* Tailwind semantic bridge */
+  --background: var(--ground);
+  --foreground: var(--ink);
+  --primary: var(--accent);
+
+  /* Fluid Type Scale */
+  --t-mega: clamp(2.5rem, 1.55rem + 4.4vw, 5.25rem);
+  --t-xl: clamp(2rem, 1.45rem + 2.4vw, 3.35rem);
+  --t-l: clamp(1.375rem, 1.15rem + 0.9vw, 2rem);
+  --t-body: clamp(1rem, 0.96rem + 0.2vw, 1.125rem);
+  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
+  --color-background: var(--ground);
+  --color-foreground: var(--ink);
   --color-surface: var(--surface);
-  --color-primary: var(--primary);
+  --color-surface-card: var(--surface-card);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
   --color-accent: var(--accent);
+  --color-botanical: var(--botanical);
+  --color-brass: var(--brass);
 
-  --font-sans: var(--font-inter);
-  --font-serif: var(--font-playfair);
+  --font-sans: var(--font-switzer), ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-serif: var(--font-zodiak), ui-serif, Georgia, serif;
+  --font-mono: var(--font-azeret-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
-body {
-  background-color: var(--background);
-  color: var(--foreground);
-  font-family: var(--font-sans);
-}
-
-@layer utilities {
-  .text-gold-metallic {
-    @apply bg-gradient-to-br from-[#F5D76E] via-[#D4AF37] to-[#AA8C2C] bg-clip-text text-transparent;
+@layer base {
+  html {
+    background-color: var(--ground);
+    color: var(--ink);
+    scroll-behavior: smooth;
   }
 
-  .bg-gold-metallic {
-    @apply bg-gradient-to-br from-[#F5D76E] via-[#D4AF37] to-[#AA8C2C] shadow-lg shadow-yellow-900/20;
+  body {
+    background-color: var(--ground);
+    color: var(--ink);
+    font-family: var(--font-sans);
+    overflow-x: clip;
   }
 
-  /* Force all Headings to use Serif */
   h1,
   h2,
   h3,
-  h4,
-  h5,
-  h6 {
-    @apply font-serif;
+  h4 {
+    font-family: var(--font-serif);
+    color: var(--ink);
+    letter-spacing: -0.025em;
+  }
+
+  a:focus-visible,
+  button:focus-visible,
+  input:focus-visible,
+  textarea:focus-visible,
+  select:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 3px;
+  }
+}
+
+/* Skip link: first focus stop */
+.bv-skip-link {
+  position: fixed;
+  top: -100px;
+  left: 1rem;
+  z-index: 100;
+  padding: 0.75rem 1.25rem;
+  background-color: var(--ink);
+  color: var(--ground);
+  font-family: var(--font-sans);
+  font-size: 0.875rem;
+  font-weight: 600;
+  border-radius: 4px;
+  text-decoration: none;
+  transition: top 0.2s var(--ease-out-expo);
+}
+.bv-skip-link:focus {
+  top: 1rem;
+}
+
+/* Ledger paper dot texture (zero network request) */
+.bv-paper-texture {
+  background-image: radial-gradient(rgba(26, 20, 16, 0.055) 1px, transparent 1px);
+  background-size: 20px 20px;
+}
+
+/* Persistent transition curtain */
+#curtain {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  pointer-events: none;
+  visibility: hidden;
+  opacity: 0;
+}
+#curtain .curtain__panel {
+  position: absolute;
+  inset: 0;
+  background-color: var(--curtain);
+  transform-origin: bottom center;
+  transform: scaleY(0);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* Interaction vocabulary ("Press & Settle") */
+.bv-btn {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  min-height: 44px;
+  background-color: var(--accent);
+  color: #FFFDF8;
+  border: 1px solid var(--accent);
+  transition:
+    color 0.35s var(--ease-out-expo),
+    transform 0.35s var(--ease-out-expo),
+    border-color 0.35s var(--ease-out-expo),
+    background-color 0.35s var(--ease-out-expo);
+}
+.bv-btn::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background-color: var(--ink);
+  transform: translateY(102%);
+  transition: transform 0.38s var(--ease-out-expo);
+}
+@media (hover: hover) {
+  .bv-btn:hover:not(:disabled) {
+    border-color: var(--ink);
+    transform: translateY(-2px);
+  }
+  .bv-btn:hover:not(:disabled)::before {
+    transform: translateY(0%);
+  }
+}
+.bv-btn:focus-visible::before {
+  transform: translateY(0%);
+}
+.bv-btn:focus-visible {
+  border-color: var(--ink);
+}
+.bv-btn:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+.bv-btn-outline {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  min-height: 44px;
+  background-color: transparent;
+  color: var(--ink);
+  border: 1px solid var(--ink);
+  transition:
+    color 0.35s var(--ease-out-expo),
+    transform 0.35s var(--ease-out-expo),
+    background-color 0.35s var(--ease-out-expo);
+}
+.bv-btn-outline::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background-color: var(--ink);
+  transform: translateY(102%);
+  transition: transform 0.38s var(--ease-out-expo);
+}
+@media (hover: hover) {
+  .bv-btn-outline:hover:not(:disabled) {
+    color: var(--ground);
+    transform: translateY(-2px);
+  }
+  .bv-btn-outline:hover:not(:disabled)::before {
+    transform: translateY(0%);
+  }
+}
+.bv-btn-outline:focus-visible {
+  color: var(--ground);
+}
+.bv-btn-outline:focus-visible::before {
+  transform: translateY(0%);
+}
+.bv-btn-outline:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+.bv-nav-link {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  background-image: linear-gradient(currentColor, currentColor);
+  background-position: left bottom 8px;
+  background-size: 0% 1.5px;
+  background-repeat: no-repeat;
+  transition:
+    background-size 0.35s var(--ease-out-expo),
+    color 0.25s ease,
+    transform 0.25s var(--ease-out-expo);
+}
+@media (hover: hover) {
+  .bv-nav-link:hover {
+    background-size: 100% 1.5px;
+    color: var(--accent);
+    transform: translateY(-1px);
+  }
+}
+.bv-nav-link:focus-visible,
+.bv-nav-link[aria-current="page"] {
+  background-size: 100% 1.5px;
+  color: var(--accent);
+}
+
+.bv-inline-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  text-decoration-thickness: 1.5px;
+  transition: color 0.25s ease, background-color 0.25s ease;
+}
+@media (hover: hover) {
+  .bv-inline-link:hover {
+    color: var(--ink);
+    background-color: var(--surface);
+  }
+}
+
+.bv-card {
+  background-color: var(--surface-card);
+  border: 1px solid var(--line);
+  transition:
+    transform 0.4s var(--ease-out-expo),
+    border-color 0.35s ease,
+    box-shadow 0.4s var(--ease-out-expo),
+    background-color 0.35s ease;
+}
+@media (hover: hover) {
+  .bv-card:hover {
+    transform: translateY(-3px);
+    border-color: var(--ink);
+    box-shadow: 0 14px 32px -18px rgba(26, 20, 16, 0.28);
+  }
+}
+.bv-card:focus-visible {
+  border-color: var(--ink);
+  box-shadow: 0 14px 32px -18px rgba(26, 20, 16, 0.28);
+}
+
+.bv-tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  .bv-btn,
+  .bv-btn::before,
+  .bv-btn-outline,
+  .bv-btn-outline::before,
+  .bv-nav-link,
+  .bv-card,
+  .bv-inline-link {
+    transition: none !important;
+  }
+  .bv-btn:hover:not(:disabled),
+  .bv-btn-outline:hover:not(:disabled),
+  .bv-nav-link:hover,
+  .bv-card:hover {
+    transform: none !important;
   }
 }
