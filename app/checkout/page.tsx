@@ -3,9 +3,9 @@
 import React, { Suspense, useCallback, useEffect, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
-import Image from 'next/image';
 import { supabase } from '@/lib/supabaseClient';
 import { apiFetch } from '@/lib/apiClient';
+import BeanVoyageQrisCard from '@/components/BeanVoyageQrisCard';
 import type { CourierRateOption, ShippingArea } from '@/lib/biteshipClient';
 import type { MidtransChargeResult } from '@/lib/midtransClient';
 import { SUBSCRIPTION_TIERS, SubscriptionTier, formatRupiah } from '@/lib/constants';
@@ -272,23 +272,14 @@ function CheckoutContent() {
                         </div>
                     </div>
 
-                    {tx.qr_code_url && (
-                        <div className="flex flex-col items-center bg-white text-black p-6 rounded-sm w-full max-w-sm mx-auto text-center space-y-2">
-                            <span className="px-2.5 py-1 bg-[#0a0a0a] text-[#D4AF37] text-[10px] font-bold uppercase tracking-widest rounded-sm">
-                                Pembayaran QRIS
-                            </span>
-                            <Image src={tx.qr_code_url} alt="QRIS BeanVoyage" width={220} height={220} unoptimized className="w-52 h-52" />
-                            <p className="text-sm font-bold uppercase tracking-wider">
-                                {tx.merchant_name || 'BeanVoyage'}
-                                {tx.merchant_city ? ` · ${tx.merchant_city}` : ''}
-                            </p>
-                            <p className="text-xs font-mono text-gray-800">
-                                Total Pembayaran: <span className="font-bold">{formatRupiah(checkoutResult.total_amount)}</span>
-                            </p>
-                            <p className="text-[11px] text-gray-500 leading-relaxed pt-1">
-                                Pindai dengan DANA, GoPay, OVO, ShopeePay, atau aplikasi Mobile Banking Anda.
-                            </p>
-                        </div>
+                    {tx.qr_string && (
+                        <BeanVoyageQrisCard
+                            qrString={tx.qr_string}
+                            merchantName={tx.merchant_name || 'BeanVoyage'}
+                            merchantCity={tx.merchant_city || 'Kab. Asahan'}
+                            nmid={tx.nmid}
+                            amountFormatted={formatRupiah(checkoutResult.total_amount)}
+                        />
                     )}
 
                     {tx.va_number && (
@@ -451,7 +442,7 @@ function CheckoutContent() {
                             </div>
 
                             {[
-                                { id: 'qris', label: 'QRIS (Scan Semua Bank & e-Wallet)' },
+                                { id: 'qris', label: 'QRIS (Scan GoPay / OVO / ShopeePay / Bank)' },
                                 { id: 'bank_transfer', label: 'Transfer Bank (Virtual Account BCA / BNI / BRI)' },
                                 { id: 'gopay', label: 'GoPay / E-Wallet' },
                                 { id: 'cod', label: 'Cash on Delivery (COD)' },

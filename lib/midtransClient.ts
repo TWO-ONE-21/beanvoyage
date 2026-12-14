@@ -25,6 +25,7 @@ export interface MidtransChargeResult {
   midtrans_qr_code_url?: string;
   merchant_name?: string;
   merchant_city?: string;
+  nmid?: string;
   scannable_qris?: boolean;
   va_number?: string;
   bank?: string;
@@ -74,6 +75,7 @@ export async function chargeMidtransSandbox(
           : undefined,
       merchant_name: convertedDynamicQris?.merchantName,
       merchant_city: convertedDynamicQris?.merchantCity,
+      nmid: convertedDynamicQris?.nmid,
       scannable_qris: Boolean(convertedDynamicQris),
       va_number:
         normalizedMethod === 'bank_transfer'
@@ -158,6 +160,7 @@ export async function chargeMidtransSandbox(
     midtrans_qr_code_url: qrAction?.url,
     merchant_name: convertedDynamicQris?.merchantName,
     merchant_city: convertedDynamicQris?.merchantCity,
+    nmid: convertedDynamicQris?.nmid,
     scannable_qris: Boolean(convertedDynamicQris),
     va_number: vaNumbers[0]?.va_number,
     bank: vaNumbers[0]?.bank,

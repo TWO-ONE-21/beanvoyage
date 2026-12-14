@@ -7,6 +7,7 @@ export interface DynamicQrisResult {
   dynamicQris: string;
   merchantName: string;
   merchantCity: string;
+  nmid?: string;
   crc: string;
   qrImageUrl: string;
 }
@@ -65,11 +66,21 @@ export function convertStaticToDynamicQris(staticQris: string, amount: number): 
   let insertedAmount = false;
   let merchantName = 'BeanVoyage Merchant';
   let merchantCity = 'Indonesia';
+  let nmid: string | undefined;
 
   for (const field of parsed) {
     if (field.tag === '63' || field.tag === '54') continue;
     if (field.tag === '59') merchantName = field.value.trim() || merchantName;
     if (field.tag === '60') merchantCity = field.value.trim() || merchantCity;
+    if (field.tag === '51') {
+      try {
+        const subTags = parseEmvTlv(field.value);
+        const nmidField = subTags.find((s) => s.tag === '02');
+        if (nmidField?.value) nmid = nmidField.value.trim();
+      } catch {
+        // Ignore malformed sub-TLV inside tag 51
+      }
+    }
 
     if (field.tag === '01') {
       outputFields.push({ tag: '01', value: '12' }); // Dynamic Point of Initiation
@@ -105,6 +116,7 @@ export function convertStaticToDynamicQris(staticQris: string, amount: number): 
     dynamicQris,
     merchantName,
     merchantCity,
+    nmid,
     crc,
     qrImageUrl: `https://api.qrserver.com/v1/create-qr-code/?size=300x300&margin=12&data=${encodeURIComponent(dynamicQris)}`,
   };
