@@ -57,10 +57,18 @@ export default function Home() {
 
       {/* Footer / Copyright */}
       {/* Ganti 'absolute' jadi 'relative' + 'mt-16' agar dia punya jarak aman dari tombol */}
-      <div className="relative mt-9 mb-6 text-center w-full z-20 opacity-60">
-        <p className="text-[#D4AF37] text-[10px] uppercase tracking-[0.3em] font-sans">
+      <div className="relative mt-9 mb-6 text-center w-full z-20 space-y-2">
+        <p className="text-[#D4AF37] text-[10px] uppercase tracking-[0.3em] font-sans opacity-60">
           &copy; {new Date().getFullYear()} BEANVOYAGE. KURASI KOPI TERBAIK INDONESIA.
         </p>
+        <div>
+          <Link
+            href="/api-docs"
+            className="text-[10px] uppercase tracking-[0.25em] text-white/50 hover:text-[#D4AF37] transition-colors font-mono"
+          >
+            [ RESTful API Explorer / Dokumentasi API ]
+          </Link>
+        </div>
       </div>
 
     </main>

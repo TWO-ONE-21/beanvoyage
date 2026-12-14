@@ -1,15 +1,38 @@
 'use client';
 
-import React, { Suspense, useEffect, useState } from 'react';
+import React, { Suspense, useCallback, useEffect, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
+import Link from 'next/link';
+import Image from 'next/image';
 import { supabase } from '@/lib/supabaseClient';
+import { apiFetch } from '@/lib/apiClient';
+import type { CourierRateOption, ShippingArea } from '@/lib/biteshipClient';
+import type { MidtransChargeResult } from '@/lib/midtransClient';
 import { SUBSCRIPTION_TIERS, SubscriptionTier, formatRupiah } from '@/lib/constants';
+import { CheckCircle2, RefreshCw, Search, ShieldCheck, Truck } from 'lucide-react';
 
 const CHECKOUT_LOADING_FALLBACK = (
     <div className="min-h-screen bg-[#0a0a0a] text-[#D4AF37] flex items-center justify-center p-10 font-sans tracking-widest text-xs">
         MEMUAT DETAIL PESANAN...
     </div>
 );
+
+interface CheckoutSuccessPayload {
+    order_id: string;
+    tier: { tier_id: string; nama_tier: string; base_price: number };
+    shipping: {
+        provider: string;
+        province: string;
+        courier_code: string;
+        courier_name: string;
+        service_name: string;
+        shipping_cost: number;
+        free_shipping_applied: boolean;
+    };
+    total_amount: number;
+    transaction: MidtransChargeResult;
+    recommended_coffee: { coffee_id: string; nama_origin: string };
+}
 
 function CheckoutContent() {
     const router = useRouter();
@@ -19,13 +42,77 @@ function CheckoutContent() {
 
     const [loading, setLoading] = useState(true);
     const [address, setAddress] = useState('');
+    const [fullName, setFullName] = useState('');
     const [isProcessing, setIsProcessing] = useState(false);
-    const [userId, setUserId] = useState<string | null>(null);
     const [paymentMethod, setPaymentMethod] = useState('qris');
-    const [shippingMethod, setShippingMethod] = useState('JNE');
+    const [bankCode, setBankCode] = useState('bca');
     const [selectedTier, setSelectedTier] = useState<SubscriptionTier>(fallbackTier);
+    const [midtransConfigured, setMidtransConfigured] = useState(false);
 
-    // Load User & Tier Data
+    // Logistics / Biteship Sandbox state
+    const [areaQuery, setAreaQuery] = useState('Jakarta');
+    const [areas, setAreas] = useState<ShippingArea[]>([]);
+    const [areaProvider, setAreaProvider] = useState('loading');
+    const [selectedArea, setSelectedArea] = useState<ShippingArea | null>(null);
+    const [rates, setRates] = useState<CourierRateOption[]>([]);
+    const [ratesProvider, setRatesProvider] = useState('fallback_matrix');
+    const [selectedRateKey, setSelectedRateKey] = useState<string>('jne-reg');
+    const [loadingRates, setLoadingRates] = useState(false);
+
+    // Gateway transaction result state
+    const [errorMsg, setErrorMsg] = useState<string | null>(null);
+    const [checkoutResult, setCheckoutResult] = useState<CheckoutSuccessPayload | null>(null);
+    const [statusCheckResult, setStatusCheckResult] = useState<Record<string, unknown> | null>(null);
+    const [checkingStatus, setCheckingStatus] = useState(false);
+
+    const fetchCourierRates = useCallback(
+        async (tierId: string, area?: ShippingArea | null) => {
+            setLoadingRates(true);
+            try {
+                const params = new URLSearchParams({
+                    tierId,
+                    province: area?.province || 'DKI Jakarta',
+                });
+                if (area?.id) params.set('areaId', area.id);
+                if (area?.postal_code) params.set('postalCode', String(area.postal_code));
+
+                const res = await apiFetch<{ provider: string; rates: CourierRateOption[] }>(
+                    `/api/logistics/rates?${params.toString()}`
+                );
+                if (res.data?.rates && res.data.rates.length > 0) {
+                    setRates(res.data.rates);
+                    setRatesProvider(res.data.provider);
+                    const first = res.data.rates[0];
+                    setSelectedRateKey(`${first.courier_code}-${first.service_code}`);
+                }
+            } catch (err) {
+                console.error('Failed loading courier rates:', err);
+            } finally {
+                setLoadingRates(false);
+            }
+        },
+        []
+    );
+
+    const handleSearchRegions = async () => {
+        try {
+            const res = await apiFetch<{ provider: string; areas: ShippingArea[] }>(
+                `/api/logistics/regions?q=${encodeURIComponent(areaQuery || 'Jakarta')}`
+            );
+            if (res.data?.areas) {
+                setAreas(res.data.areas);
+                setAreaProvider(res.data.provider);
+                if (res.data.areas.length > 0) {
+                    const firstArea = res.data.areas[0];
+                    setSelectedArea(firstArea);
+                    await fetchCourierRates(selectedTier.tier_id, firstArea);
+                }
+            }
+        } catch (err) {
+            console.error('Region search error:', err);
+        }
+    };
+
     useEffect(() => {
         async function loadData() {
             const { data: { user } } = await supabase.auth.getUser();
@@ -33,279 +120,399 @@ function CheckoutContent() {
                 router.push('/auth/register');
                 return;
             }
-            setUserId(user.id);
 
-            // Fetch Address
-            const { data: userData } = await supabase
-                .from('User')
-                .select('alamat_pengiriman')
-                .eq('user_id', user.id)
-                .single();
+            try {
+                const [methodsRes, profileRes, regionsRes] = await Promise.all([
+                    apiFetch<{
+                        tiers: SubscriptionTier[];
+                        midtrans_sandbox_configured: boolean;
+                    }>('/api/payment/methods'),
+                    apiFetch<{
+                        user: { nama_lengkap?: string; alamat_pengiriman?: string };
+                    }>('/api/crm/profile'),
+                    apiFetch<{ provider: string; areas: ShippingArea[] }>(
+                        '/api/logistics/regions?q=Jakarta'
+                    ),
+                ]);
 
-            if (userData && userData.alamat_pengiriman) {
-                setAddress(userData.alamat_pengiriman);
+                const matchedTier =
+                    methodsRes.data?.tiers?.find(
+                        (row) => row.tier_id.toLowerCase() === requestedTierKey
+                    ) || fallbackTier;
+                setSelectedTier(matchedTier);
+                setMidtransConfigured(Boolean(methodsRes.data?.midtrans_sandbox_configured));
+
+                if (profileRes.data?.user?.alamat_pengiriman) {
+                    setAddress(profileRes.data.user.alamat_pengiriman);
+                }
+                if (profileRes.data?.user?.nama_lengkap) {
+                    setFullName(profileRes.data.user.nama_lengkap);
+                }
+
+                const initialAreas = regionsRes.data?.areas || [];
+                setAreas(initialAreas);
+                setAreaProvider(regionsRes.data?.provider || 'local_fallback');
+                const defaultArea = initialAreas[0] || null;
+                setSelectedArea(defaultArea);
+
+                await fetchCourierRates(matchedTier.tier_id, defaultArea);
+            } catch (err) {
+                console.error('Checkout load error:', err);
+            } finally {
+                setLoading(false);
             }
-
-            // Fetch Paket Langganan from DB and match case-insensitively
-            const { data: tiers } = await supabase
-                .from('paket_langganan')
-                .select('tier_id, nama_tier, harga_bulanan, fitur_benefit');
-
-            const dbRow = tiers?.find(
-                (row) => row.tier_id.toLowerCase() === requestedTierKey
-            );
-
-            if (dbRow) {
-                setSelectedTier({
-                    tier_id: dbRow.tier_id,
-                    nama_tier: fallbackTier.nama_tier || dbRow.nama_tier,
-                    deskripsi: fallbackTier.deskripsi || dbRow.fitur_benefit || 'Langganan Bulanan',
-                    harga_bulanan: Number(dbRow.harga_bulanan) || fallbackTier.harga_bulanan,
-                });
-            } else {
-                setSelectedTier(fallbackTier);
-            }
-
-            setLoading(false);
         }
         loadData();
-    }, [router, requestedTierKey, fallbackTier]);
+    }, [router, requestedTierKey, fallbackTier, fetchCourierRates]);
 
-    const findBestCoffeeId = async (uid: string): Promise<string | null> => {
-        const { data: pref } = await supabase
-            .from('profil_rasa_user')
-            .select('pref_acidity, pref_body')
-            .eq('user_id', uid)
-            .maybeSingle();
-
-        if (pref) {
-            const { data: coffees } = await supabase
-                .from('stok_kopi')
-                .select('coffee_id, metadata_rasa_kopi ( level_acidity, level_body )');
-
-            if (coffees && coffees.length > 0) {
-                let bestCoffeeId: string | null = null;
-                let minDifference = Infinity;
-
-                coffees.forEach((c: {
-                    coffee_id: string;
-                    metadata_rasa_kopi?: { level_acidity: number; level_body: number }[];
-                }) => {
-                    const meta = c.metadata_rasa_kopi?.[0];
-                    if (meta) {
-                        const diff =
-                            Math.abs(pref.pref_acidity - meta.level_acidity) +
-                            Math.abs(pref.pref_body - meta.level_body);
-                        if (diff < minDifference) {
-                            minDifference = diff;
-                            bestCoffeeId = c.coffee_id;
-                        }
-                    }
-                });
-
-                if (bestCoffeeId) return bestCoffeeId;
-            }
-        }
-
-        const { data: fallbackCoffee } = await supabase
-            .from('stok_kopi')
-            .select('coffee_id')
-            .limit(1)
-            .single();
-        return fallbackCoffee?.coffee_id ?? null;
-    };
+    const activeRate =
+        rates.find((r) => `${r.courier_code}-${r.service_code}` === selectedRateKey) || rates[0];
+    const shippingCost = activeRate ? activeRate.final_price : 0;
+    const totalAmount = selectedTier.harga_bulanan + shippingCost;
 
     const handlePayment = async () => {
-        if (!address) {
-            alert('Mohon isi alamat pengiriman.');
+        setErrorMsg(null);
+        if (!address || address.trim().length < 5) {
+            setErrorMsg('Mohon isi alamat pengiriman lengkap (minimal 5 karakter).');
             return;
         }
-        if (!userId) return;
 
         setIsProcessing(true);
-
         try {
-            // 1. Update User Address
-            await supabase
-                .from('User')
-                .update({ alamat_pengiriman: address })
-                .eq('user_id', userId);
+            const res = await apiFetch<CheckoutSuccessPayload>('/api/checkout', {
+                method: 'POST',
+                body: JSON.stringify({
+                    tierId: selectedTier.tier_id,
+                    address,
+                    fullName,
+                    paymentMethod,
+                    bankCode: paymentMethod === 'bank_transfer' ? bankCode : undefined,
+                    courierCode: activeRate?.courier_code || 'jne',
+                    courierService: activeRate?.service_code || 'reg',
+                    destinationProvince: selectedArea?.province || 'DKI Jakarta',
+                    destinationAreaId: selectedArea?.id,
+                    destinationPostalCode: selectedArea?.postal_code,
+                }),
+            });
 
-            // 2. Upsert Status Langganan
-            const now = new Date();
-            const nextBilling = new Date();
-            nextBilling.setDate(now.getDate() + 30);
-
-            const subscriptionPayload = {
-                tier_id: selectedTier.tier_id,
-                status_aktif: 'Active',
-                tanggal_mulai: now.toISOString(),
-                next_billing_date: nextBilling.toISOString(),
-            };
-
-            const { data: existingSub } = await supabase
-                .from('status_langganan')
-                .select('sub_id')
-                .eq('user_id', userId)
-                .maybeSingle();
-
-            if (existingSub) {
-                const { error: subError } = await supabase
-                    .from('status_langganan')
-                    .update(subscriptionPayload)
-                    .eq('user_id', userId);
-                if (subError) throw subError;
-            } else {
-                const { error: subError } = await supabase
-                    .from('status_langganan')
-                    .insert({
-                        user_id: userId,
-                        ...subscriptionPayload,
-                    });
-                if (subError) throw subError;
+            if (res.data) {
+                setCheckoutResult(res.data);
             }
-
-            // 3. Insert Log Pengiriman using best-matching coffee (fallback to first coffee)
-            const coffeeId = await findBestCoffeeId(userId);
-            if (coffeeId) {
-                await supabase.from('log_pengiriman').insert({
-                    user_id: userId,
-                    coffee_id: coffeeId,
-                    tanggal_kirim: now.toISOString(),
-                    nomor_resi: 'PROSES-PACKING',
-                });
-            }
-
-            // 4. Success UI
-            alert(
-                `Pembayaran paket ${selectedTier.nama_tier} (${formatRupiah(selectedTier.harga_bulanan)}) dengan ${paymentMethod.toUpperCase()} berhasil disimulasikan. Pesanan akan dikirim via ${shippingMethod}. Selamat Datang di BeanVoyage! Langganan Anda aktif.`
-            );
-            router.push('/dashboard');
         } catch (error) {
-            console.error('Payment Error:', error);
-            alert('Terjadi kesalahan proses pembayaran: ' + (error as Error).message);
+            setErrorMsg((error as Error).message || 'Terjadi kesalahan saat memproses pembayaran.');
         } finally {
             setIsProcessing(false);
         }
     };
 
+    const handleCheckTransactionStatus = async () => {
+        if (!checkoutResult?.order_id) return;
+        setCheckingStatus(true);
+        try {
+            const res = await apiFetch<Record<string, unknown>>(
+                `/api/payment/status/${encodeURIComponent(checkoutResult.order_id)}`
+            );
+            if (res.data) setStatusCheckResult(res.data);
+        } catch (err) {
+            setErrorMsg((err as Error).message);
+        } finally {
+            setCheckingStatus(false);
+        }
+    };
+
     if (loading) return CHECKOUT_LOADING_FALLBACK;
 
-    const formattedPrice = formatRupiah(selectedTier.harga_bulanan);
-    const fakeQrisUrl =
-        'https://api.qrserver.com/v1/create-qr-code/?size=250x250&data=00020101021126670016COM.NOBUBANK.WWW01189360050300000879140214486518174519960303UMI51440014ID.CO.QRIS.WWW0215ID10190000858170303UMI52044812530336054061090005802ID5919BeanVoyage Indonesia6014JAKARTA TIMUR610513360623201112301131920707014490703A016304564E';
+    if (checkoutResult) {
+        const tx = checkoutResult.transaction;
+        return (
+            <div className="min-h-screen bg-[#0a0a0a] text-white p-6 md:p-12 font-sans flex items-center justify-center">
+                <div className="w-full max-w-2xl bg-[#121212] border border-[#D4AF37] p-8 md:p-10 rounded-sm shadow-2xl space-y-6">
+                    <div className="flex items-center justify-between border-b border-gray-800 pb-4">
+                        <div className="flex items-center gap-3">
+                            <CheckCircle2 className="w-7 h-7 text-emerald-400" />
+                            <div>
+                                <p className="text-[10px] uppercase tracking-[0.25em] text-[#D4AF37]">
+                                    Respons Payment Gateway ({tx.provider})
+                                </p>
+                                <h1 className="font-serif text-2xl text-white">Transaksi Terdaftar</h1>
+                            </div>
+                        </div>
+                        <span className="px-3 py-1 bg-[#D4AF37]/15 border border-[#D4AF37] text-[#D4AF37] text-xs font-mono uppercase rounded-sm">
+                            {String(statusCheckResult?.transaction_status || tx.transaction_status)}
+                        </span>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-4 text-xs bg-[#0b0b0b] border border-[#262626] p-4 rounded-sm font-mono">
+                        <div>
+                            <span className="text-gray-500 block">ORDER ID</span>
+                            <span className="text-white">{checkoutResult.order_id}</span>
+                        </div>
+                        <div>
+                            <span className="text-gray-500 block">TOTAL TAGIHAN</span>
+                            <span className="text-[#D4AF37] font-bold">
+                                {formatRupiah(checkoutResult.total_amount)}
+                            </span>
+                        </div>
+                        <div>
+                            <span className="text-gray-500 block">KURASI KOPI PERTAMA</span>
+                            <span className="text-emerald-300">
+                                {checkoutResult.recommended_coffee.nama_origin}
+                            </span>
+                        </div>
+                        <div>
+                            <span className="text-gray-500 block">KURIR ({checkoutResult.shipping.provider})</span>
+                            <span className="text-white">
+                                {checkoutResult.shipping.courier_name} · {checkoutResult.shipping.service_name}
+                            </span>
+                        </div>
+                    </div>
+
+                    {tx.qr_code_url && (
+                        <div className="flex flex-col items-center bg-white text-black p-6 rounded-sm w-full max-w-sm mx-auto text-center space-y-2">
+                            {tx.scannable_qris && (
+                                <span className="px-2.5 py-1 bg-emerald-600 text-white text-[10px] font-bold uppercase tracking-wider rounded-sm">
+                                    Siap Scan m-Banking &amp; e-Wallet
+                                </span>
+                            )}
+                            <Image src={tx.qr_code_url} alt="QRIS Dinamis BeanVoyage" width={220} height={220} unoptimized className="w-52 h-52" />
+                            <p className="text-sm font-bold uppercase tracking-wider">
+                                {tx.merchant_name || 'BeanVoyage'}
+                                {tx.merchant_city ? ` · ${tx.merchant_city}` : ''}
+                            </p>
+                            <p className="text-xs font-mono text-gray-700">
+                                Nominal Terkunci: <span className="font-bold">{formatRupiah(checkoutResult.total_amount)}</span>
+                            </p>
+                            <p className="text-[10px] text-gray-500 uppercase tracking-wider">
+                                {tx.scannable_qris
+                                    ? 'QRIS Dinamis EMVCo (CRC-16 Valid)'
+                                    : `Scan QRIS (${tx.provider})`}
+                            </p>
+                            {tx.midtrans_qr_code_url && (
+                                <a
+                                    href={tx.midtrans_qr_code_url}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="text-[10px] text-sky-700 underline pt-1"
+                                >
+                                    Buka URL QR Midtrans Sandbox Simulator
+                                </a>
+                            )}
+                        </div>
+                    )}
+
+                    {tx.va_number && (
+                        <div className="bg-[#1a1608] border border-[#D4AF37]/60 p-5 rounded-sm text-center">
+                            <p className="text-xs uppercase tracking-widest text-gray-400">
+                                Virtual Account {(tx.bank || bankCode).toUpperCase()}
+                            </p>
+                            <p className="font-mono text-2xl text-[#D4AF37] font-bold mt-1">
+                                {tx.va_number}
+                            </p>
+                        </div>
+                    )}
+
+                    {tx.deeplink_url && (
+                        <a
+                            href={tx.deeplink_url}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="block text-center bg-sky-700 hover:bg-sky-600 text-white py-3 rounded-sm text-xs font-bold uppercase tracking-widest"
+                        >
+                            Buka Simulasi GoPay Sandbox →
+                        </a>
+                    )}
+
+                    <div className="flex flex-col sm:flex-row gap-3 pt-2">
+                        <button
+                            onClick={handleCheckTransactionStatus}
+                            disabled={checkingStatus}
+                            className="flex-1 border border-[#D4AF37] text-[#D4AF37] hover:bg-[#D4AF37]/10 py-3.5 text-xs font-bold uppercase tracking-widest flex items-center justify-center gap-2 cursor-pointer"
+                        >
+                            <RefreshCw className={`w-3.5 h-3.5 ${checkingStatus ? 'animate-spin' : ''}`} />
+                            Cek Status Midtrans
+                        </button>
+                        <button
+                            onClick={() => router.push('/dashboard')}
+                            className="flex-1 bg-[#D4AF37] hover:bg-[#b5952f] text-black py-3.5 text-xs font-bold uppercase tracking-widest cursor-pointer"
+                        >
+                            Masuk ke Dasbor →
+                        </button>
+                    </div>
+                </div>
+            </div>
+        );
+    }
+
+    const formattedBasePrice = formatRupiah(selectedTier.harga_bulanan);
 
     return (
         <div className="min-h-screen bg-[#0a0a0a] text-white p-6 md:p-12 font-sans flex items-center justify-center">
             <div className="w-full max-w-5xl grid grid-cols-1 md:grid-cols-2 gap-12">
 
-                {/* LEFT: Shipping Form */}
+                {/* LEFT: Shipping & Gateway Form */}
                 <div>
-                    <h1 className="font-serif text-[#D4AF37] text-3xl mb-8">Penyelesaian Pesanan</h1>
+                    <div className="flex items-center justify-between mb-6">
+                        <h1 className="font-serif text-[#D4AF37] text-3xl">Penyelesaian Pesanan</h1>
+                        <Link href="/dashboard" className="text-xs text-gray-500 hover:text-white underline">
+                            Kembali
+                        </Link>
+                    </div>
+
+                    {errorMsg && (
+                        <div className="mb-5 p-3.5 bg-red-950/60 border border-red-500/60 text-red-200 text-xs rounded-sm">
+                            {errorMsg}
+                        </div>
+                    )}
+
                     <div className="space-y-6">
+                        {/* Region Search (Biteship / Emsifa) */}
+                        <div className="bg-[#141414] p-5 border border-[#333] rounded-sm space-y-3">
+                            <div className="flex items-center justify-between">
+                                <label className="text-xs font-bold uppercase tracking-widest text-gray-400 flex items-center gap-2">
+                                    <Truck className="w-4 h-4 text-[#D4AF37]" /> Tujuan Wilayah ({areaProvider})
+                                </label>
+                            </div>
+                            <div className="flex gap-2">
+                                <input
+                                    type="text"
+                                    value={areaQuery}
+                                    onChange={(e) => setAreaQuery(e.target.value)}
+                                    placeholder="Cari kota / kecamatan / provinsi..."
+                                    className="flex-1 bg-[#1a1a1a] border border-[#333] px-3 py-2.5 text-xs text-white focus:border-[#D4AF37] outline-none rounded-sm"
+                                />
+                                <button
+                                    type="button"
+                                    onClick={handleSearchRegions}
+                                    className="px-4 py-2.5 bg-[#D4AF37]/20 border border-[#D4AF37] text-[#D4AF37] text-xs font-bold uppercase rounded-sm flex items-center gap-1.5 cursor-pointer"
+                                >
+                                    <Search className="w-3.5 h-3.5" /> Cari
+                                </button>
+                            </div>
+
+                            {areas.length > 0 && (
+                                <select
+                                    value={selectedArea?.id || ''}
+                                    onChange={async (e) => {
+                                        const found = areas.find((a) => a.id === e.target.value) || null;
+                                        setSelectedArea(found);
+                                        await fetchCourierRates(selectedTier.tier_id, found);
+                                    }}
+                                    className="w-full bg-[#1a1a1a] border border-[#333] p-3 rounded-sm text-xs text-white focus:border-[#D4AF37] outline-none"
+                                >
+                                    {areas.map((a) => (
+                                        <option key={a.id} value={a.id}>
+                                            {a.name} ({a.province})
+                                        </option>
+                                    ))}
+                                </select>
+                            )}
+                        </div>
+
                         <div>
-                            <label className="block text-xs font-bold uppercase tracking-widest text-gray-500 mb-2">Alamat Pengiriman</label>
+                            <label className="block text-xs font-bold uppercase tracking-widest text-gray-500 mb-2">
+                                Alamat Pengiriman Lengkap
+                            </label>
                             <textarea
                                 value={address}
                                 onChange={(e) => setAddress(e.target.value)}
                                 placeholder="Jl. Kopi No. 123, Jakarta Selatan..."
-                                className="w-full h-32 bg-[#1a1a1a] border border-[#333] p-4 text-[#D4AF37] focus:border-[#D4AF37] outline-none rounded-sm resize-none"
+                                className="w-full h-28 bg-[#1a1a1a] border border-[#333] p-4 text-[#D4AF37] focus:border-[#D4AF37] outline-none rounded-sm resize-none text-sm"
                             />
                         </div>
 
+                        {/* Courier Rates */}
                         <div className="bg-[#1a1a1a]/50 p-6 border border-[#333] rounded-sm flex flex-col gap-3">
-                            <h3 className="text-gray-400 text-xs font-bold uppercase tracking-widest mb-2">Layanan Ekspedisi</h3>
+                            <div className="flex items-center justify-between">
+                                <h3 className="text-gray-400 text-xs font-bold uppercase tracking-widest">
+                                    Layanan Ekspedisi ({ratesProvider})
+                                </h3>
+                                {loadingRates && <span className="text-[10px] text-[#D4AF37]">Menghitung...</span>}
+                            </div>
                             <select
-                                value={shippingMethod}
-                                onChange={(e) => setShippingMethod(e.target.value)}
-                                className="w-full bg-[#1a1a1a] border border-[#333] p-4 rounded-sm text-white focus:border-[#D4AF37] outline-none"
+                                value={selectedRateKey}
+                                onChange={(e) => setSelectedRateKey(e.target.value)}
+                                className="w-full bg-[#1a1a1a] border border-[#333] p-4 rounded-sm text-white text-sm focus:border-[#D4AF37] outline-none"
                             >
-                                <option value="JNE">JNE Reguler</option>
-                                <option value="J&T">J&T Express</option>
-                                <option value="SiCepat">SiCepat REG</option>
-                                <option value="Anteraja">Anteraja</option>
-                                <option value="Ninja Express">Ninja Express</option>
-                                <option value="Pos Indonesia">Pos Indonesia</option>
-                                <option value="GoSend">GoSend / GrabExpress (Instant)</option>
+                                {rates.map((r) => {
+                                    const key = `${r.courier_code}-${r.service_code}`;
+                                    const priceLabel = r.free_shipping_applied
+                                        ? 'GRATIS (Benefit Tier)'
+                                        : formatRupiah(r.final_price);
+                                    return (
+                                        <option key={key} value={key}>
+                                            {r.courier_name} - {r.service_name} ({r.duration}) — {priceLabel}
+                                        </option>
+                                    );
+                                })}
                             </select>
                         </div>
 
+                        {/* Payment Methods (Midtrans Sandbox) */}
                         <div className="bg-[#1a1a1a]/50 p-6 border border-[#333] rounded-sm flex flex-col gap-3">
-                            <h3 className="text-gray-400 text-xs font-bold uppercase tracking-widest mb-2">Metode Pembayaran</h3>
+                            <div className="flex items-center justify-between mb-1">
+                                <h3 className="text-gray-400 text-xs font-bold uppercase tracking-widest">
+                                    Metode Pembayaran
+                                </h3>
+                                <span className="text-[10px] font-mono text-emerald-400 flex items-center gap-1">
+                                    <ShieldCheck className="w-3.5 h-3.5" />
+                                    {midtransConfigured ? 'Midtrans Live Sandbox' : 'Midtrans Mode Simulasi'}
+                                </span>
+                            </div>
 
-                            {/* QRIS */}
-                            <div onClick={() => setPaymentMethod('qris')} className={`flex flex-col gap-2 p-3 border rounded-sm cursor-pointer transition-colors ${paymentMethod === 'qris' ? 'border-[#D4AF37] bg-[#D4AF37]/5' : 'border-[#333] hover:border-gray-500'}`}>
-                                <div className="flex items-center gap-3">
-                                    <div className={`w-4 h-4 rounded-full border flex items-center justify-center ${paymentMethod === 'qris' ? 'border-[#D4AF37]' : 'border-gray-500'}`}>
-                                        {paymentMethod === 'qris' && <div className="w-2 h-2 rounded-full bg-[#D4AF37]"></div>}
-                                    </div>
-                                    <span className={paymentMethod === 'qris' ? 'text-[#D4AF37] font-bold' : 'text-gray-300'}>QRIS</span>
-                                </div>
-                                {paymentMethod === 'qris' && (
-                                    <div className="ml-7 mt-2 p-4 bg-white rounded-md flex flex-col items-center w-fit border-2 border-gray-200">
-                                        <img src={fakeQrisUrl} alt="QRIS BeanVoyage" className="w-48 h-48" />
-                                        <div className="text-center mt-3">
-                                            <p className="text-black text-sm font-bold uppercase tracking-wider">BeanVoyage ID</p>
-                                            <p className="text-gray-500 text-[10px] mt-1 font-mono">NMID: ID1019000085817</p>
-                                            <p className="text-[#D4AF37] text-xs font-bold mt-2">{formattedPrice}</p>
+                            {[
+                                { id: 'qris', label: 'QRIS (Midtrans Core API Sandbox)' },
+                                { id: 'bank_transfer', label: 'Transfer Bank (Virtual Account BCA / BNI / BRI)' },
+                                { id: 'gopay', label: 'GoPay / E-Wallet Sandbox' },
+                                { id: 'cod', label: 'Cash on Delivery (COD)' },
+                            ].map((method) => (
+                                <div
+                                    key={method.id}
+                                    onClick={() => setPaymentMethod(method.id)}
+                                    className={`flex flex-col gap-2 p-3 border rounded-sm cursor-pointer transition-colors ${
+                                        paymentMethod === method.id
+                                            ? 'border-[#D4AF37] bg-[#D4AF37]/5'
+                                            : 'border-[#333] hover:border-gray-500'
+                                    }`}
+                                >
+                                    <div className="flex items-center gap-3">
+                                        <div
+                                            className={`w-4 h-4 rounded-full border flex items-center justify-center ${
+                                                paymentMethod === method.id ? 'border-[#D4AF37]' : 'border-gray-500'
+                                            }`}
+                                        >
+                                            {paymentMethod === method.id && (
+                                                <div className="w-2 h-2 rounded-full bg-[#D4AF37]" />
+                                            )}
                                         </div>
+                                        <span
+                                            className={
+                                                paymentMethod === method.id
+                                                    ? 'text-[#D4AF37] font-bold text-sm'
+                                                    : 'text-gray-300 text-sm'
+                                            }
+                                        >
+                                            {method.label}
+                                        </span>
                                     </div>
-                                )}
-                            </div>
 
-                            {/* DANA */}
-                            <div onClick={() => setPaymentMethod('dana')} className={`flex items-center gap-3 p-3 border rounded-sm cursor-pointer transition-colors ${paymentMethod === 'dana' ? 'border-[#D4AF37] bg-[#D4AF37]/5' : 'border-[#333] hover:border-gray-500'}`}>
-                                <div className={`w-4 h-4 rounded-full border flex items-center justify-center ${paymentMethod === 'dana' ? 'border-[#D4AF37]' : 'border-gray-500'}`}>
-                                    {paymentMethod === 'dana' && <div className="w-2 h-2 rounded-full bg-[#D4AF37]"></div>}
+                                    {paymentMethod === 'bank_transfer' && method.id === 'bank_transfer' && (
+                                        <div
+                                            className="ml-7 mt-1 text-xs text-gray-400"
+                                            onClick={(e) => e.stopPropagation()}
+                                        >
+                                            <select
+                                                value={bankCode}
+                                                onChange={(e) => setBankCode(e.target.value)}
+                                                className="w-full bg-[#1a1a1a] border border-[#333] p-2.5 rounded-sm text-white focus:border-[#D4AF37] outline-none"
+                                            >
+                                                <option value="bca">BCA Virtual Account</option>
+                                                <option value="bni">BNI Virtual Account</option>
+                                                <option value="bri">BRI Virtual Account</option>
+                                            </select>
+                                        </div>
+                                    )}
                                 </div>
-                                <span className={paymentMethod === 'dana' ? 'text-[#D4AF37] font-bold' : 'text-gray-300'}>DANA</span>
-                            </div>
-
-                            {/* ShopeePay */}
-                            <div onClick={() => setPaymentMethod('shopeepay')} className={`flex items-center gap-3 p-3 border rounded-sm cursor-pointer transition-colors ${paymentMethod === 'shopeepay' ? 'border-[#D4AF37] bg-[#D4AF37]/5' : 'border-[#333] hover:border-gray-500'}`}>
-                                <div className={`w-4 h-4 rounded-full border flex items-center justify-center ${paymentMethod === 'shopeepay' ? 'border-[#D4AF37]' : 'border-gray-500'}`}>
-                                    {paymentMethod === 'shopeepay' && <div className="w-2 h-2 rounded-full bg-[#D4AF37]"></div>}
-                                </div>
-                                <span className={paymentMethod === 'shopeepay' ? 'text-[#D4AF37] font-bold' : 'text-gray-300'}>ShopeePay</span>
-                            </div>
-
-                            {/* Transfer Bank */}
-                            <div onClick={() => setPaymentMethod('bank_transfer')} className={`flex flex-col gap-2 p-3 border rounded-sm cursor-pointer transition-colors ${paymentMethod === 'bank_transfer' ? 'border-[#D4AF37] bg-[#D4AF37]/5' : 'border-[#333] hover:border-gray-500'}`}>
-                                <div className="flex items-center gap-3">
-                                    <div className={`w-4 h-4 rounded-full border flex items-center justify-center ${paymentMethod === 'bank_transfer' ? 'border-[#D4AF37]' : 'border-gray-500'}`}>
-                                        {paymentMethod === 'bank_transfer' && <div className="w-2 h-2 rounded-full bg-[#D4AF37]"></div>}
-                                    </div>
-                                    <span className={paymentMethod === 'bank_transfer' ? 'text-[#D4AF37] font-bold' : 'text-gray-300'}>Transfer Bank (Virtual Account)</span>
-                                </div>
-                                {paymentMethod === 'bank_transfer' && (
-                                    <div className="ml-7 mt-2 text-xs text-gray-400" onClick={(e) => e.stopPropagation()}>
-                                        <p className="mb-2">Pilih Bank Tujuan:</p>
-                                        <select className="w-full bg-[#1a1a1a] border border-[#333] p-3 rounded-sm text-white focus:border-[#D4AF37] outline-none">
-                                            <option>BCA Virtual Account (80777 xxxx xxxx)</option>
-                                            <option>Mandiri Virtual Account (89508 xxxx xxxx)</option>
-                                            <option>BNI Virtual Account (8213 xxxx xxxx)</option>
-                                            <option>BRI Virtual Account (80008 xxxx xxxx)</option>
-                                        </select>
-                                    </div>
-                                )}
-                            </div>
-
-                            {/* COD */}
-                            <div onClick={() => setPaymentMethod('cod')} className={`flex items-center gap-3 p-3 border rounded-sm cursor-pointer transition-colors ${paymentMethod === 'cod' ? 'border-[#D4AF37] bg-[#D4AF37]/5' : 'border-[#333] hover:border-gray-500'}`}>
-                                <div className={`w-4 h-4 rounded-full border flex items-center justify-center ${paymentMethod === 'cod' ? 'border-[#D4AF37]' : 'border-gray-500'}`}>
-                                    {paymentMethod === 'cod' && <div className="w-2 h-2 rounded-full bg-[#D4AF37]"></div>}
-                                </div>
-                                <span className={paymentMethod === 'cod' ? 'text-[#D4AF37] font-bold' : 'text-gray-300'}>Cash on Delivery (COD)</span>
-                            </div>
-
-                            {/* Paylater */}
-                            <div onClick={() => setPaymentMethod('paylater')} className={`flex items-center gap-3 p-3 border rounded-sm cursor-pointer transition-colors ${paymentMethod === 'paylater' ? 'border-[#D4AF37] bg-[#D4AF37]/5' : 'border-[#333] hover:border-gray-500'}`}>
-                                <div className={`w-4 h-4 rounded-full border flex items-center justify-center ${paymentMethod === 'paylater' ? 'border-[#D4AF37]' : 'border-gray-500'}`}>
-                                    {paymentMethod === 'paylater' && <div className="w-2 h-2 rounded-full bg-[#D4AF37]"></div>}
-                                </div>
-                                <span className={paymentMethod === 'paylater' ? 'text-[#D4AF37] font-bold' : 'text-gray-300'}>Paylater (Beli Sekarang Bayar Nanti)</span>
-                            </div>
-
+                            ))}
                         </div>
                     </div>
                 </div>
@@ -314,9 +521,8 @@ function CheckoutContent() {
                 <div className="bg-[#1a1a1a] border border-[#D4AF37] p-8 md:p-10 rounded-sm shadow-xl shadow-[#D4AF37]/5 h-fit">
                     <h2 className="font-serif text-2xl text-white mb-6">Ringkasan Pesanan</h2>
 
-                    {/* Product Card */}
                     <div className="flex gap-4 border-b border-gray-800 pb-6 mb-6">
-                        <div className="w-20 h-20 bg-[#000] border border-[#333] flex items-center justify-center">
+                        <div className="w-20 h-20 bg-[#000] border border-[#333] flex items-center justify-center shrink-0">
                             <span className="text-[#D4AF37] text-2xl font-serif">BV</span>
                         </div>
                         <div>
@@ -327,32 +533,35 @@ function CheckoutContent() {
 
                     <div className="space-y-3 text-sm mb-8">
                         <div className="flex justify-between text-gray-400">
-                            <span>Subtotal</span>
-                            <span>{formattedPrice}</span>
+                            <span>Subtotal Paket</span>
+                            <span>{formattedBasePrice}</span>
                         </div>
                         <div className="flex justify-between text-gray-400">
-                            <span>Pengiriman ({shippingMethod})</span>
-                            <span>Gratis</span>
+                            <span>
+                                Ongkir ({activeRate?.courier_name || 'JNE'} · {selectedArea?.province || 'DKI Jakarta'})
+                            </span>
+                            <span className={shippingCost === 0 ? 'text-emerald-400 font-bold' : ''}>
+                                {shippingCost === 0 ? 'Gratis' : formatRupiah(shippingCost)}
+                            </span>
                         </div>
-                        <div className="border-t border-gray-800 my-4"></div>
+                        <div className="border-t border-gray-800 my-4" />
                         <div className="flex justify-between text-xl font-serif text-[#D4AF37]">
                             <span>Total</span>
-                            <span>{formattedPrice}</span>
+                            <span>{formatRupiah(totalAmount)}</span>
                         </div>
                     </div>
 
                     <button
                         onClick={handlePayment}
                         disabled={isProcessing}
-                        className="w-full bg-[#D4AF37] hover:bg-[#b5952f] text-black py-4 font-bold uppercase tracking-widest transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+                        className="w-full bg-[#D4AF37] hover:bg-[#b5952f] text-black py-4 font-bold uppercase tracking-widest transition-all disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
                     >
-                        {isProcessing ? 'Memproses...' : 'Proses Pembayaran'}
+                        {isProcessing ? 'Memproses via POST /api/checkout...' : 'Proses Pembayaran'}
                     </button>
-                    <p className="text-center text-gray-600 text-[10px] mt-4 uppercase tracking-widest">
-                        Simulasi Pembayaran Aman - {paymentMethod.replace('_', ' ').toUpperCase()}
+                    <p className="text-center text-gray-500 text-[10px] mt-4 uppercase tracking-widest">
+                        POST /api/checkout · {paymentMethod.replace('_', ' ').toUpperCase()}
                     </p>
                 </div>
-
             </div>
         </div>
     );

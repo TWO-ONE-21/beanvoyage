@@ -4,6 +4,7 @@ import React, { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { supabase } from '@/lib/supabaseClient';
+import { apiFetch } from '@/lib/apiClient';
 
 export default function RegisterPage() {
     const router = useRouter();
@@ -51,39 +52,23 @@ export default function RegisterPage() {
             if (authError) throw authError;
             if (!authData.user) throw new Error('Registrasi gagal, coba lagi.');
 
-            const userId = authData.user.id;
+            const quizDataStr = isQuizDataFound ? localStorage.getItem('guest_preference_data') : null;
+            const guestPreference = quizDataStr ? JSON.parse(quizDataStr) : null;
 
-            // 2. Insert Public User Data
-            const { error: userError } = await supabase
-                .from('User')
-                .insert({
-                    user_id: userId,
-                    nama_lengkap: formData.fullName,
-                    email: formData.email,
+            if (authData.session?.access_token) {
+                await apiFetch('/api/crm/smart-merge', {
+                    method: 'POST',
+                    headers: {
+                        Authorization: `Bearer ${authData.session.access_token}`,
+                    },
+                    body: JSON.stringify({
+                        fullName: formData.fullName,
+                        email: formData.email,
+                        guestPreference,
+                    }),
                 });
 
-            if (userError) throw userError;
-
-            // 3. Insert Quiz Data (If found)
-            if (isQuizDataFound) {
-                const quizDataStr = localStorage.getItem('guest_preference_data');
-                if (quizDataStr) {
-                    const quizData = JSON.parse(quizDataStr);
-
-                    const { error: profileError } = await supabase
-                        .from('profil_rasa_user')
-                        .insert({
-                            // profile_id: crypto.randomUUID(), // REMOVED for Mobile Compatibility (Supabase handles default)
-                            user_id: userId,
-                            pref_acidity: quizData.acidity,
-                            pref_body: quizData.body,
-                            pref_roast: quizData.roast,
-                            catatan_preferensi: quizData.notes,
-                        });
-
-                    if (profileError) throw profileError;
-
-                    // 4. Clear LocalStorage
+                if (guestPreference) {
                     localStorage.removeItem('guest_preference_data');
                 }
             }

@@ -1,18 +1,19 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import { useRouter, useParams } from 'next/navigation';
+import { useParams } from 'next/navigation';
 import Link from 'next/link';
 import Image from 'next/image';
-import { ArrowLeft, MapPin, Mountain, Calendar } from 'lucide-react';
+import { ArrowLeft, Mountain, Calendar } from 'lucide-react';
 import { supabase } from '@/lib/supabaseClient';
+import { apiFetch } from '@/lib/apiClient';
+import type { CoffeeProduct } from '@/lib/matchingEngine';
 
 import { STORY_DATA } from '@/lib/storyData';
 
 export default function StoryPage() {
     const params = useParams();
-    const router = useRouter();
-    const [coffeeData, setCoffeeData] = useState<any>(null);
+    const [coffeeData, setCoffeeData] = useState<CoffeeProduct | null>(null);
     const [loading, setLoading] = useState(true);
     const [isLoggedIn, setIsLoggedIn] = useState(false);
 
@@ -27,32 +28,26 @@ export default function StoryPage() {
             const { data: { user } } = await supabase.auth.getUser();
             if (user) setIsLoggedIn(true);
 
-            // Ambil data teknis (Acidity/Body) dari Database
-            const { data, error } = await supabase
-                .from('stok_kopi')
-                .select(`
-                    *,
-                    metadata_rasa_kopi (
-                        level_acidity,
-                        level_body,
-                        tasting_notes
-                    )
-                `)
-                .eq('coffee_id', id)
-                .single();
-
-            if (data) {
-                setCoffeeData(data);
-            } else {
-                // FALLBACK for DEV BYPASS if database is not seeded yet
-                setCoffeeData({
-                    nama_origin: story.region.split(',')[0],
-                    metadata_rasa_kopi: [{
-                        level_acidity: 3,
-                        level_body: 3,
-                        tasting_notes: "Rich, Authentic, Unexplored"
-                    }]
-                });
+            // Ambil detail kopi melalui RESTful API /api/products/[id]
+            try {
+                const res = await apiFetch<CoffeeProduct>(`/api/products/${encodeURIComponent(id)}`);
+                if (res.data) {
+                    setCoffeeData(res.data);
+                }
+            } catch {
+                const fallbackStory = STORY_DATA[id];
+                if (fallbackStory) {
+                    setCoffeeData({
+                        coffee_id: id,
+                        nama_origin: fallbackStory.region.split(',')[0],
+                        jumlah_stok_kg: 25,
+                        metadata_rasa_kopi: [{
+                            level_acidity: 3,
+                            level_body: 3,
+                            tasting_notes: 'Rich, Authentic, Unexplored'
+                        }]
+                    });
+                }
             }
             setLoading(false);
         };
@@ -62,7 +57,7 @@ export default function StoryPage() {
 
     if (loading) return <div className="min-h-screen bg-[#0a0a0a] flex items-center justify-center text-[#D4AF37] tracking-widest text-xs">MEMUAT CERITA...</div>;
 
-    if (!story) return (
+    if (!story || !coffeeData) return (
         <div className="min-h-screen bg-[#0a0a0a] flex flex-col items-center justify-center text-white">
             <h1 className="font-serif text-3xl mb-4">Cerita Tidak Ditemukan</h1>
             <p className="text-gray-500 mb-8">Kisah untuk kopi ini belum tertulis dalam arsip kami.</p>
@@ -99,7 +94,7 @@ export default function StoryPage() {
                         Jiwa dari {coffeeData.nama_origin}
                     </h1>
                     <p className="text-xl md:text-2xl text-gray-200 font-serif italic opacity-90 max-w-2xl">
-                        "Sebuah perjalanan dari tanah vulkanik {story.region} ke cangkir Anda."
+                        &quot;Sebuah perjalanan dari tanah vulkanik {story.region} ke cangkir Anda.&quot;
                     </p>
                 </div>
             </div>
@@ -199,7 +194,7 @@ export default function StoryPage() {
                         </div>
 
                         <div className="p-6 bg-[#111] border border-gray-800 rounded text-center">
-                            <p className="font-serif text-gray-400 italic mb-4">"Cerminan sejati dari tanah kelahirannya."</p>
+                            <p className="font-serif text-gray-400 italic mb-4">&quot;Cerminan sejati dari tanah kelahirannya.&quot;</p>
                             <Link href={isLoggedIn ? "/dashboard" : "/catalog"} className="bg-[#D4AF37] text-black px-6 py-3 rounded-sm font-bold uppercase text-xs tracking-widest hover:bg-[#b5952f] transition block w-full">
                                 KEMBALI KE {isLoggedIn ? 'DASHBOARD' : 'KATALOG'}
                             </Link>

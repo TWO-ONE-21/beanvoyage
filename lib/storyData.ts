@@ -1,4 +1,14 @@
-export const STORY_DATA: Record<string, any> = {
+export interface StoryEntry {
+    img: string;
+    farmer: string;
+    process: string;
+    harvest: string;
+    altitude: string;
+    region: string;
+    story: string;
+}
+
+export const STORY_DATA: Record<string, StoryEntry> = {
     'coffee-001': {
         img: 'https://images.unsplash.com/photo-1547364357-6998ce7d4c02?q=85&w=2400&auto=format&fit=crop',
         farmer: 'Ibu Rahmah',

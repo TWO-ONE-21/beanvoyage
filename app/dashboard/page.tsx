@@ -7,12 +7,12 @@ import React, { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { supabase } from '@/lib/supabaseClient';
-import { ADMIN_EMAILS } from '@/lib/constants';
+import { apiFetch } from '@/lib/apiClient';
 import LogoutButton from '@/components/LogoutButton';
 import {
-    Check, Settings, X, AlertTriangle, PauseCircle,
+    Check, Settings, X, PauseCircle,
     DollarSign, TrendingUp, Users, Package, Star,
-    Activity, ArrowRight
+    Activity, ArrowRight, Truck
 } from 'lucide-react';
 
 // --- TYPES ---
@@ -20,7 +20,19 @@ interface UserData { nama_lengkap: string; }
 interface Subscription { status_aktif: string; tier_id: string; next_billing_date: string; paket_langganan?: { nama_tier: string; }; }
 interface Coffee { coffee_id: string; nama_origin: string; metadata_rasa_kopi: { level_acidity: number; level_body: number; tasting_notes: string; }[]; }
 interface PerfectMatch extends Coffee { score: number; }
-interface DeliveryForReview { delivery_id: string; status: string; tanggal_kirim: string; stok_kopi?: { nama_origin: string; coffee_id: string; }; }
+interface DeliveryForReview { delivery_id: string; status: string; tanggal_kirim: string; nomor_resi?: string | null; stok_kopi?: { nama_origin: string; coffee_id: string; }; }
+interface AdminStats { activeMembers: number; pendingShipments: number; completedDeliveries: number; mrr: number; }
+type DashboardApiResponse =
+    | { role: 'admin'; adminStats: AdminStats }
+    | {
+        role: 'customer';
+        userData: UserData | null;
+        subscription: Subscription | null;
+        lastShipment: DeliveryForReview | null;
+        deliveryToReview: DeliveryForReview | null;
+        perfectMatch: PerfectMatch | null;
+        noProfile: boolean;
+    };
 
 export default function DashboardPage() {
     const router = useRouter();
@@ -45,18 +57,16 @@ export default function DashboardPage() {
 
     // Recommendation & Management
     const [perfectMatch, setPerfectMatch] = useState<PerfectMatch | null>(null);
-    const [noProfile, setNoProfile] = useState(false);
+    const [, setNoProfile] = useState(false);
     const [showManageModal, setShowManageModal] = useState(false);
     const [manageStep, setManageStep] = useState<'MENU' | 'CONFIRM_CANCEL'>('MENU');
     const [isUpdatingSub, setIsUpdatingSub] = useState(false);
-
-    // Daftar admin terpusat di lib/constants.ts
+    const [trackingInfo, setTrackingInfo] = useState<Record<string, unknown> | null>(null);
+    const [trackingLoading, setTrackingLoading] = useState(false);
 
     useEffect(() => {
         const fetchDashboardData = async () => {
             try {
-                setLoading(true);
-
                 // 1. Check Session
                 const { data: { user }, error: authError } = await supabase.auth.getUser();
                 if (authError || !user || !user.email) {
@@ -64,124 +74,33 @@ export default function DashboardPage() {
                     return;
                 }
 
-                // 2. CEK ADMIN (MULTI-USER)
-                const currentUserEmail = user.email.toLowerCase().trim();
+                // 2. Load consolidated Dashboard CRM/Admin data via RESTful API
+                const res = await apiFetch<DashboardApiResponse>('/api/crm/dashboard');
+                if (!res.data) return;
 
-                // Debugging: Lihat di console browser (F12) email apa yang terdeteksi
-                console.log("Logged in as:", currentUserEmail);
-                console.log("Admin List:", ADMIN_EMAILS);
-
-                if (ADMIN_EMAILS.includes(currentUserEmail)) {
-                    console.log("--- ACCESS GRANTED: ADMIN MODE ---");
+                if (res.data.role === 'admin') {
                     setIsAdmin(true);
-
-                    // Fetch Data Khusus Admin (MRR dihitung dari harga aktual paket pelanggan aktif)
-                    const { data: activeSubs } = await supabase
-                        .from('status_langganan')
-                        .select('tier_id, paket_langganan ( harga_bulanan )')
-                        .eq('status_aktif', 'Active');
-
-                    const activeCount = activeSubs?.length || 0;
-                    const totalRevenue = (activeSubs || []).reduce((sum, sub: {
-                        paket_langganan?: { harga_bulanan?: number } | { harga_bulanan?: number }[];
-                    }) => {
-                        const pkg = Array.isArray(sub.paket_langganan)
-                            ? sub.paket_langganan[0]
-                            : sub.paket_langganan;
-                        return sum + (Number(pkg?.harga_bulanan) || 289000);
-                    }, 0);
-
-                    const { count: pendingCount } = await supabase.from('log_pengiriman').select('*', { count: 'exact', head: true }).eq('status', 'Processing');
-                    const { count: deliveredCount } = await supabase.from('log_pengiriman').select('*', { count: 'exact', head: true }).eq('status', 'Delivered');
-
-                    setAdminStats({
-                        activeMembers: activeCount || 0,
-                        pendingShipments: pendingCount || 0,
-                        completedDeliveries: deliveredCount || 0,
-                        mrr: totalRevenue
-                    });
-
-                    setLoading(false);
-                    return; // BERHENTI DI SINI UNTUK ADMIN (Early Return)
+                    setAdminStats(res.data.adminStats);
+                    return;
                 }
 
-                // === JIKA BUKAN ADMIN (USER BIASA) ===
-
-                // Fetch User Profile
-                const { data: profile } = await supabase.from('User').select('nama_lengkap').eq('user_id', user.id).single();
-                setUserData(profile);
-
-                // Fetch Subscription
-                const { data: sub } = await supabase
-                    .from('status_langganan')
-                    .select(`*, paket_langganan ( nama_tier )`)
-                    .eq('user_id', user.id)
-                    .maybeSingle();
-                setSubscription(sub);
-
-                // Fetch Shipment
-                const { data: shipmentData } = await supabase
-                    .from('log_pengiriman')
-                    .select(`*, stok_kopi ( nama_origin, coffee_id )`)
-                    .eq('user_id', user.id)
-                    .order('tanggal_kirim', { ascending: false })
-                    .limit(1)
-                    .maybeSingle();
-
-                setLastShipment(shipmentData);
-
-                if (shipmentData) {
-                    if (shipmentData.status === 'Delivered') {
-                        const { data: existingReview } = await supabase
-                            .from('ulasan_feedback')
-                            .select('feedback_id')
-                            .eq('delivery_id', shipmentData.delivery_id)
-                            .maybeSingle();
-
-                        if (!existingReview) setDeliveryToReview(shipmentData);
-                        else setDeliveryToReview(null);
-                    } else {
-                        setDeliveryToReview(null);
-                    }
-                }
-
-                // Lead Logic
-                const isActiveUser = sub && sub.status_aktif && sub.status_aktif.toLowerCase() === 'active';
-                if (!isActiveUser) await fetchRecommendations(user.id);
+                setIsAdmin(false);
+                setUserData(res.data.userData);
+                setSubscription(res.data.subscription);
+                setLastShipment(res.data.lastShipment);
+                setDeliveryToReview(res.data.deliveryToReview);
+                setPerfectMatch(res.data.perfectMatch);
+                setNoProfile(res.data.noProfile);
 
             } catch (err) {
-                console.error("Dashboard Error:", err);
+                console.error("Dashboard API Error:", err);
             } finally {
                 setLoading(false);
             }
         };
 
         fetchDashboardData();
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, []);
-
-    // --- Recommendation Logic ---
-    const fetchRecommendations = async (userId: string) => {
-        const { data: pref } = await supabase.from('profil_rasa_user').select('pref_acidity, pref_body').eq('user_id', userId).maybeSingle();
-        if (!pref) { setNoProfile(true); return; }
-
-        const { data: coffees } = await supabase.from('stok_kopi').select(`coffee_id, nama_origin, metadata_rasa_kopi ( level_acidity, level_body, tasting_notes )`);
-        if (coffees && coffees.length > 0) {
-            let bestMatch: PerfectMatch | null = null;
-            let minDifference = Infinity;
-            coffees.forEach((c: any) => {
-                const meta = c.metadata_rasa_kopi?.[0];
-                if (meta) {
-                    const diff = Math.abs(pref.pref_acidity - meta.level_acidity) + Math.abs(pref.pref_body - meta.level_body);
-                    if (diff < minDifference) {
-                        minDifference = diff;
-                        bestMatch = { ...c, metadata_rasa_kopi: [meta], score: 100 - (diff * 10) };
-                    }
-                }
-            });
-            setPerfectMatch(bestMatch);
-        }
-    };
+    }, [router]);
 
     // --- Action Handlers ---
     const handleSubmitReview = async (isPerfectMatch = false) => {
@@ -193,21 +112,28 @@ export default function DashboardPage() {
         if (rating === 0) { alert("Mohon berikan rating."); setSubmittingReview(false); return; }
 
         try {
-            const { error } = await supabase.from('ulasan_feedback').insert({
-                delivery_id: deliveryToReview.delivery_id,
-                skor_rating: rating,
-                review_text: notes
+            const res = await apiFetch<{ triggerRecalibration: boolean }>('/api/crm/reviews', {
+                method: 'POST',
+                body: JSON.stringify({
+                    delivery_id: deliveryToReview.delivery_id,
+                    skor_rating: rating,
+                    review_text: notes,
+                }),
             });
-            if (error) throw error;
 
-            if (rating <= 3) setShowCalibrationPrompt(true);
-            else {
+            if (res.data?.triggerRecalibration || rating <= 3) {
+                setShowCalibrationPrompt(true);
+            } else {
                 setIsReviewSubmitted(true);
                 setDeliveryToReview(null);
                 alert("Ulasan terkirim. Terima kasih!");
                 router.refresh();
             }
-        } catch (err) { alert("Gagal mengirim ulasan."); } finally { setSubmittingReview(false); }
+        } catch (err) {
+            alert(`Gagal mengirim ulasan: ${(err as Error).message}`);
+        } finally {
+            setSubmittingReview(false);
+        }
     };
 
     const handleCalibrationRedirect = () => {
@@ -219,12 +145,34 @@ export default function DashboardPage() {
         if (!subscription) return;
         setIsUpdatingSub(true);
         try {
-            await supabase.from('status_langganan').update({ status_aktif: newStatus }).eq('user_id', (await supabase.auth.getUser()).data.user?.id);
+            await apiFetch('/api/crm/subscription', {
+                method: 'PATCH',
+                body: JSON.stringify({ status_aktif: newStatus }),
+            });
             setSubscription(prev => prev ? ({ ...prev, status_aktif: newStatus }) : null);
             setShowManageModal(false);
             setManageStep('MENU');
             router.refresh();
-        } catch (err) { alert('Gagal update status.'); } finally { setIsUpdatingSub(false); }
+        } catch (err) {
+            alert(`Gagal update status: ${(err as Error).message}`);
+        } finally {
+            setIsUpdatingSub(false);
+        }
+    };
+
+    const handleTrackLastShipment = async () => {
+        if (!lastShipment?.nomor_resi) return;
+        setTrackingLoading(true);
+        try {
+            const res = await apiFetch<Record<string, unknown>>(
+                `/api/logistics/tracking/${encodeURIComponent(lastShipment.nomor_resi)}`
+            );
+            setTrackingInfo(res.data || null);
+        } catch (err) {
+            alert(`Gagal melacak resi: ${(err as Error).message}`);
+        } finally {
+            setTrackingLoading(false);
+        }
     };
 
     // --- Formatters ---
@@ -424,11 +372,36 @@ export default function DashboardPage() {
                                         </div>
                                     </div>
 
-                                    {lastShipment?.stok_kopi && (
-                                        <div className="mt-8 text-right">
-                                            <Link href={`/story/${lastShipment.stok_kopi.coffee_id}`} className="inline-block border border-[#D4AF37] text-[#D4AF37] px-4 py-2 text-xs font-bold uppercase hover:bg-[#D4AF37] hover:text-black transition-colors">
+                                    <div className="mt-8 flex flex-wrap items-center justify-between gap-3">
+                                        {lastShipment?.nomor_resi && (
+                                            <button
+                                                onClick={handleTrackLastShipment}
+                                                disabled={trackingLoading}
+                                                className="inline-flex items-center gap-2 border border-gray-700 hover:border-[#D4AF37] text-gray-300 hover:text-[#D4AF37] px-3 py-2 text-xs font-mono uppercase transition-colors cursor-pointer"
+                                            >
+                                                <Truck className="w-3.5 h-3.5" />
+                                                {trackingLoading ? 'Melacak...' : `Resi: ${lastShipment.nomor_resi}`}
+                                            </button>
+                                        )}
+                                        {lastShipment?.stok_kopi && (
+                                            <Link href={`/story/${lastShipment.stok_kopi.coffee_id}`} className="inline-block border border-[#D4AF37] text-[#D4AF37] px-4 py-2 text-xs font-bold uppercase hover:bg-[#D4AF37] hover:text-black transition-colors ml-auto">
                                                 BACA CERITA: {lastShipment.stok_kopi.nama_origin}
                                             </Link>
+                                        )}
+                                    </div>
+                                    {trackingInfo && (
+                                        <div className="mt-4 bg-[#080808] border border-gray-800 p-4 rounded-sm">
+                                            <div className="flex items-center justify-between mb-2">
+                                                <span className="text-[10px] font-mono uppercase tracking-widest text-[#D4AF37]">
+                                                    Status Biteship Tracking API
+                                                </span>
+                                                <button onClick={() => setTrackingInfo(null)} className="text-xs text-gray-500 hover:text-white cursor-pointer">
+                                                    Tutup
+                                                </button>
+                                            </div>
+                                            <pre className="text-[11px] font-mono text-emerald-200 overflow-x-auto max-h-40 whitespace-pre-wrap">
+                                                {JSON.stringify(trackingInfo, null, 2)}
+                                            </pre>
                                         </div>
                                     )}
                                 </div>
@@ -544,10 +517,10 @@ export default function DashboardPage() {
                                 <h3 className="font-serif text-2xl text-white mb-2">Atur Langganan</h3>
                                 <p className="text-gray-400 text-sm mb-8">Paket Aktif: <span className="text-[#D4AF37]">{subscription?.paket_langganan?.nama_tier || 'Standard'}</span></p>
                                 <div className="space-y-4">
-                                    <button onClick={() => handleUpdateSubscription('Paused')} className="w-full flex items-center justify-center gap-3 bg-[#111] border border-gray-700 hover:border-yellow-500 text-gray-300 hover:text-yellow-500 py-4 rounded transition-all group">
+                                    <button onClick={() => handleUpdateSubscription('Paused')} disabled={isUpdatingSub} className="w-full flex items-center justify-center gap-3 bg-[#111] border border-gray-700 hover:border-yellow-500 text-gray-300 hover:text-yellow-500 py-4 rounded transition-all group disabled:opacity-50">
                                         <PauseCircle className="group-hover:text-yellow-500" /><div className="text-left"><span className="block text-sm font-bold uppercase">Jeda Langganan (Pause)</span><span className="block text-[10px] text-gray-500">Lewati pengiriman bulan depan tanpa biaya.</span></div>
                                     </button>
-                                    <button onClick={() => setManageStep('CONFIRM_CANCEL')} className="w-full flex items-center justify-center gap-3 bg-[#111] border border-gray-700 hover:border-red-500 text-gray-300 hover:text-red-500 py-4 rounded transition-all group">
+                                    <button onClick={() => setManageStep('CONFIRM_CANCEL')} disabled={isUpdatingSub} className="w-full flex items-center justify-center gap-3 bg-[#111] border border-gray-700 hover:border-red-500 text-gray-300 hover:text-red-500 py-4 rounded transition-all group disabled:opacity-50">
                                         <X className="group-hover:text-red-500" /><div className="text-left"><span className="block text-sm font-bold uppercase">Batalkan Langganan</span><span className="block text-[10px] text-gray-500">Berhenti berlangganan sepenuhnya.</span></div>
                                     </button>
                                 </div>
@@ -558,8 +531,8 @@ export default function DashboardPage() {
                                 <h3 className="font-serif text-2xl text-white mb-4">Tunggu Sebentar...</h3>
                                 <p className="text-gray-300 text-sm leading-relaxed mb-8">Anda bisa <span className="text-[#D4AF37] font-bold">Menjeda (Pause)</span> tanpa kehilangan riwayat.</p>
                                 <div className="space-y-3">
-                                    <button onClick={() => handleUpdateSubscription('Paused')} className="w-full bg-[#D4AF37] hover:bg-[#b5952f] text-black font-bold py-3 uppercase tracking-widest text-xs transition-all">Ya, Jeda Saja (Recommended)</button>
-                                    <button onClick={() => handleUpdateSubscription('Cancelled')} className="w-full bg-transparent border border-red-900/50 text-red-500 hover:bg-red-900/20 font-bold py-3 uppercase tracking-widest text-xs transition-all">Tetap Batalkan</button>
+                                    <button onClick={() => handleUpdateSubscription('Paused')} disabled={isUpdatingSub} className="w-full bg-[#D4AF37] hover:bg-[#b5952f] text-black font-bold py-3 uppercase tracking-widest text-xs transition-all disabled:opacity-50">Ya, Jeda Saja (Recommended)</button>
+                                    <button onClick={() => handleUpdateSubscription('Cancelled')} disabled={isUpdatingSub} className="w-full bg-transparent border border-red-900/50 text-red-500 hover:bg-red-900/20 font-bold py-3 uppercase tracking-widest text-xs transition-all disabled:opacity-50">Tetap Batalkan</button>
                                 </div>
                                 <button onClick={() => setManageStep('MENU')} className="mt-6 text-gray-500 text-xs hover:text-white underline cursor-pointer">Kembali</button>
                             </div>

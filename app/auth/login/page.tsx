@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabaseClient';
 import { ADMIN_EMAILS } from '@/lib/constants';
+import { apiFetch } from '@/lib/apiClient';
 
 export default function LoginPage() {
     const router = useRouter();
@@ -20,7 +21,7 @@ export default function LoginPage() {
 
         try {
             // 1. Perform Login
-            const { data: { user }, error } = await supabase.auth.signInWithPassword({
+            const { data: { user, session }, error } = await supabase.auth.signInWithPassword({
                 email,
                 password,
             });
@@ -28,62 +29,35 @@ export default function LoginPage() {
             if (error) throw error;
 
             if (user) {
-                // 2. Smart Merge Logic
-                // Check if there is guest data in localStorage
+                // 2. Smart Merge via POST /api/crm/smart-merge
                 const guestDataStr = localStorage.getItem('guest_preference_data');
 
                 if (guestDataStr) {
                     try {
                         const guestData = JSON.parse(guestDataStr);
-
-                        // Prepare payload
-                        const profilePayload = {
-                            pref_acidity: guestData.acidity,
-                            pref_body: guestData.body,
-                            pref_roast: guestData.roast,
-                            catatan_preferensi: guestData.notes
-                        };
-
-                        // Check if profile exists
-                        const { data: existingProfile } = await supabase
-                            .from('profil_rasa_user')
-                            .select('profile_id')
-                            .eq('user_id', user.id)
-                            .maybeSingle();
-
-                        if (existingProfile) {
-                            // UPDATE existing
-                            const { error: updateError } = await supabase
-                                .from('profil_rasa_user')
-                                .update(profilePayload)
-                                .eq('user_id', user.id);
-
-                            if (updateError) console.error("Update failed:", updateError);
-                            else {
-                                alert("Profil rasa Anda berhasil diperbarui berdasarkan kuis terakhir!");
+                        const mergeRes = await apiFetch<{ merged: boolean; action: string }>(
+                            '/api/crm/smart-merge',
+                            {
+                                method: 'POST',
+                                headers: session?.access_token
+                                    ? { Authorization: `Bearer ${session.access_token}` }
+                                    : undefined,
+                                body: JSON.stringify({
+                                    email: user.email,
+                                    guestPreference: guestData,
+                                }),
                             }
-                        } else {
-                            // INSERT new (Edge case: old user but no profile)
-                            const { error: insertError } = await supabase
-                                .from('profil_rasa_user')
-                                .insert({
-                                    // profile_id: crypto.randomUUID(), // REMOVED for Mobile Compatibility
-                                    user_id: user.id,
-                                    ...profilePayload
-                                });
+                        );
 
-                            if (insertError) console.error("Insert failed:", insertError);
-                            else {
-                                alert("Profil rasa baru berhasil disimpan!");
-                            }
+                        if (mergeRes.data?.action === 'updated') {
+                            alert("Profil rasa Anda berhasil diperbarui berdasarkan kuis terakhir!");
+                        } else if (mergeRes.data?.action === 'inserted') {
+                            alert("Profil rasa baru berhasil disimpan!");
                         }
 
-                        // Cleanup
                         localStorage.removeItem('guest_preference_data');
-
                     } catch (mergeError) {
                         console.error("Smart Merge Error:", mergeError);
-                        // Don't block login if merge fails, just log it
                     }
                 }
             }

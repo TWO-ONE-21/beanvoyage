@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabaseClient';
+import { apiFetch } from '@/lib/apiClient';
 
 export default function QuizPage() {
     const router = useRouter();
@@ -34,33 +35,28 @@ export default function QuizPage() {
                     setIsMember(true);
                     setUserId(user.id);
 
-                    // 2. Fetch Existing Profile
-                    // STRICT: Use lowercase table name 'profil_rasa_user'
-                    const { data: pref, error: fetchError } = await supabase
-                        .from('profil_rasa_user')
-                        .select('pref_roast, pref_acidity, pref_body, catatan_preferensi')
-                        .eq('user_id', user.id)
-                        .maybeSingle(); // Use maybeSingle to avoid 406 if row doesn't exist yet
+                    // 2. Fetch Existing Profile via RESTful E-CRM API
+                    const res = await apiFetch<{
+                        taste_profile?: {
+                            pref_roast?: string;
+                            pref_acidity?: number | null;
+                            pref_body?: number | null;
+                            catatan_preferensi?: string;
+                        } | null;
+                    }>('/api/crm/profile');
 
-                    if (fetchError) {
-                        console.error("Supabase Fetch Error:", fetchError.message, fetchError.details);
-                    }
-
+                    const pref = res.data?.taste_profile;
                     if (pref) {
-                        // FIX ROAST PRE-FILL: Robust Case-Insensitive Matching
                         const dbRoast = pref.pref_roast || '';
-
-                        // Default to empty if not found, but try to match
                         let targetRoast = '';
                         if (dbRoast) {
                             const options = ['Light', 'Medium', 'Dark'];
                             targetRoast = options.find(o => o.toLowerCase() === dbRoast.toLowerCase()) || dbRoast;
                         }
 
-                        // Set State
-                        setRoast(targetRoast); // This should trigger the UI selection
-                        setAcidity(pref.pref_acidity !== null ? pref.pref_acidity : 3);
-                        setBody(pref.pref_body !== null ? pref.pref_body : 3);
+                        setRoast(targetRoast);
+                        setAcidity(pref.pref_acidity !== null && pref.pref_acidity !== undefined ? pref.pref_acidity : 3);
+                        setBody(pref.pref_body !== null && pref.pref_body !== undefined ? pref.pref_body : 3);
                         setNotes(pref.catatan_preferensi || '');
                     }
                 }
@@ -91,27 +87,17 @@ export default function QuizPage() {
         setError(''); // Clear previous errors
 
         if (isMember && userId) {
-            // AUTHORIZED: Update Direct to DB
+            // AUTHORIZED: Update via PUT /api/crm/profile
             try {
-                console.log("Updating Profile for User:", userId);
-                console.log("Data:", { roast, acidity, body, notes });
-
-                // STRICT: Use lowercase 'profil_rasa_user'
-                const { error: updateError } = await supabase
-                    .from('profil_rasa_user')
-                    .update({
+                await apiFetch('/api/crm/profile', {
+                    method: 'PUT',
+                    body: JSON.stringify({
                         pref_roast: roast,
                         pref_acidity: acidity,
                         pref_body: body,
                         catatan_preferensi: notes,
-                        // last_updated: new Date().toISOString() // Optional: Check if column exists in schema.sql (It does NOT appear in schema.sql provided, so removing to be safe)
-                    })
-                    .eq('user_id', userId);
-
-                if (updateError) {
-                    console.error("Supabase Update Error Detail:", updateError.message, updateError.details, updateError.hint);
-                    throw updateError;
-                }
+                    }),
+                });
 
                 alert("Profil berhasil dikalibrasi!");
                 router.push('/dashboard');
