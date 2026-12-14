@@ -20,7 +20,6 @@ export default function CatalogPage() {
     const [products, setProducts] = useState<CoffeeProduct[]>(FALLBACK_CATALOG);
     const [searchQuery, setSearchQuery] = useState('');
     const [loading, setLoading] = useState(true);
-    const [dataSource, setDataSource] = useState('api');
 
     useEffect(() => {
         const loadProducts = async () => {
@@ -28,7 +27,6 @@ export default function CatalogPage() {
                 const res = await apiFetch<CoffeeProduct[]>('/api/products');
                 if (res.data && res.data.length > 0) {
                     setProducts(res.data);
-                    if (res.meta?.source) setDataSource(String(res.meta.source));
                 }
             } catch (err) {
                 console.error('Catalog API Error:', err);
@@ -74,8 +72,8 @@ export default function CatalogPage() {
                         className="w-full bg-[#121212] border border-[#333] focus:border-[#D4AF37] rounded-sm pl-11 pr-4 py-3 text-sm text-white outline-none"
                     />
                 </div>
-                <p className="text-[10px] text-gray-600 uppercase tracking-widest mt-3 font-mono">
-                    {loading ? 'Memuat dari GET /api/products...' : `${filteredProducts.length} Origin · Sumber: ${dataSource}`}
+                <p className="text-[10px] text-gray-500 uppercase tracking-widest mt-3">
+                    {loading ? 'Memuat koleksi kopi...' : `${filteredProducts.length} Origin Kopi Pilihan Nusantara`}
                 </p>
             </div>
 

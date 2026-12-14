@@ -17,6 +17,16 @@ const CHECKOUT_LOADING_FALLBACK = (
     </div>
 );
 
+function formatPaymentStatus(raw: string): string {
+    const normalized = raw.toLowerCase().trim();
+    if (normalized === 'settlement' || normalized === 'capture') return 'Lunas';
+    if (normalized === 'pending') return 'Menunggu Pembayaran';
+    if (normalized === 'expire' || normalized === 'cancel' || normalized === 'deny') {
+        return 'Dibatalkan / Kedaluwarsa';
+    }
+    return raw;
+}
+
 interface CheckoutSuccessPayload {
     order_id: string;
     tier: { tier_id: string; nama_tier: string; base_price: number };
@@ -47,15 +57,12 @@ function CheckoutContent() {
     const [paymentMethod, setPaymentMethod] = useState('qris');
     const [bankCode, setBankCode] = useState('bca');
     const [selectedTier, setSelectedTier] = useState<SubscriptionTier>(fallbackTier);
-    const [midtransConfigured, setMidtransConfigured] = useState(false);
 
-    // Logistics / Biteship Sandbox state
+    // Logistics state
     const [areaQuery, setAreaQuery] = useState('Jakarta');
     const [areas, setAreas] = useState<ShippingArea[]>([]);
-    const [areaProvider, setAreaProvider] = useState('loading');
     const [selectedArea, setSelectedArea] = useState<ShippingArea | null>(null);
     const [rates, setRates] = useState<CourierRateOption[]>([]);
-    const [ratesProvider, setRatesProvider] = useState('fallback_matrix');
     const [selectedRateKey, setSelectedRateKey] = useState<string>('jne-reg');
     const [loadingRates, setLoadingRates] = useState(false);
 
@@ -81,7 +88,6 @@ function CheckoutContent() {
                 );
                 if (res.data?.rates && res.data.rates.length > 0) {
                     setRates(res.data.rates);
-                    setRatesProvider(res.data.provider);
                     const first = res.data.rates[0];
                     setSelectedRateKey(`${first.courier_code}-${first.service_code}`);
                 }
@@ -101,7 +107,6 @@ function CheckoutContent() {
             );
             if (res.data?.areas) {
                 setAreas(res.data.areas);
-                setAreaProvider(res.data.provider);
                 if (res.data.areas.length > 0) {
                     const firstArea = res.data.areas[0];
                     setSelectedArea(firstArea);
@@ -125,12 +130,11 @@ function CheckoutContent() {
                 const [methodsRes, profileRes, regionsRes] = await Promise.all([
                     apiFetch<{
                         tiers: SubscriptionTier[];
-                        midtrans_sandbox_configured: boolean;
                     }>('/api/payment/methods'),
                     apiFetch<{
                         user: { nama_lengkap?: string; alamat_pengiriman?: string };
                     }>('/api/crm/profile'),
-                    apiFetch<{ provider: string; areas: ShippingArea[] }>(
+                    apiFetch<{ areas: ShippingArea[] }>(
                         '/api/logistics/regions?q=Jakarta'
                     ),
                 ]);
@@ -140,7 +144,6 @@ function CheckoutContent() {
                         (row) => row.tier_id.toLowerCase() === requestedTierKey
                     ) || fallbackTier;
                 setSelectedTier(matchedTier);
-                setMidtransConfigured(Boolean(methodsRes.data?.midtrans_sandbox_configured));
 
                 if (profileRes.data?.user?.alamat_pengiriman) {
                     setAddress(profileRes.data.user.alamat_pengiriman);
@@ -151,7 +154,6 @@ function CheckoutContent() {
 
                 const initialAreas = regionsRes.data?.areas || [];
                 setAreas(initialAreas);
-                setAreaProvider(regionsRes.data?.provider || 'local_fallback');
                 const defaultArea = initialAreas[0] || null;
                 setSelectedArea(defaultArea);
 
@@ -224,27 +226,30 @@ function CheckoutContent() {
 
     if (checkoutResult) {
         const tx = checkoutResult.transaction;
+        const displayStatus = formatPaymentStatus(
+            String(statusCheckResult?.transaction_status || tx.transaction_status)
+        );
         return (
             <div className="min-h-screen bg-[#0a0a0a] text-white p-6 md:p-12 font-sans flex items-center justify-center">
                 <div className="w-full max-w-2xl bg-[#121212] border border-[#D4AF37] p-8 md:p-10 rounded-sm shadow-2xl space-y-6">
-                    <div className="flex items-center justify-between border-b border-gray-800 pb-4">
+                    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-gray-800 pb-4">
                         <div className="flex items-center gap-3">
                             <CheckCircle2 className="w-7 h-7 text-emerald-400" />
                             <div>
                                 <p className="text-[10px] uppercase tracking-[0.25em] text-[#D4AF37]">
-                                    Respons Payment Gateway ({tx.provider})
+                                    Konfirmasi Pesanan
                                 </p>
-                                <h1 className="font-serif text-2xl text-white">Transaksi Terdaftar</h1>
+                                <h1 className="font-serif text-2xl text-white">Selesaikan Pembayaran</h1>
                             </div>
                         </div>
-                        <span className="px-3 py-1 bg-[#D4AF37]/15 border border-[#D4AF37] text-[#D4AF37] text-xs font-mono uppercase rounded-sm">
-                            {String(statusCheckResult?.transaction_status || tx.transaction_status)}
+                        <span className="px-3 py-1 bg-[#D4AF37]/15 border border-[#D4AF37] text-[#D4AF37] text-xs font-sans font-bold uppercase rounded-sm">
+                            {displayStatus}
                         </span>
                     </div>
 
                     <div className="grid grid-cols-2 gap-4 text-xs bg-[#0b0b0b] border border-[#262626] p-4 rounded-sm font-mono">
                         <div>
-                            <span className="text-gray-500 block">ORDER ID</span>
+                            <span className="text-gray-500 block">NOMOR PESANAN</span>
                             <span className="text-white">{checkoutResult.order_id}</span>
                         </div>
                         <div>
@@ -260,7 +265,7 @@ function CheckoutContent() {
                             </span>
                         </div>
                         <div>
-                            <span className="text-gray-500 block">KURIR ({checkoutResult.shipping.provider})</span>
+                            <span className="text-gray-500 block">EKSPEDISI PENGIRIMAN</span>
                             <span className="text-white">
                                 {checkoutResult.shipping.courier_name} · {checkoutResult.shipping.service_name}
                             </span>
@@ -269,41 +274,27 @@ function CheckoutContent() {
 
                     {tx.qr_code_url && (
                         <div className="flex flex-col items-center bg-white text-black p-6 rounded-sm w-full max-w-sm mx-auto text-center space-y-2">
-                            {tx.scannable_qris && (
-                                <span className="px-2.5 py-1 bg-emerald-600 text-white text-[10px] font-bold uppercase tracking-wider rounded-sm">
-                                    Siap Scan m-Banking &amp; e-Wallet
-                                </span>
-                            )}
-                            <Image src={tx.qr_code_url} alt="QRIS Dinamis BeanVoyage" width={220} height={220} unoptimized className="w-52 h-52" />
+                            <span className="px-2.5 py-1 bg-[#0a0a0a] text-[#D4AF37] text-[10px] font-bold uppercase tracking-widest rounded-sm">
+                                Pembayaran QRIS
+                            </span>
+                            <Image src={tx.qr_code_url} alt="QRIS BeanVoyage" width={220} height={220} unoptimized className="w-52 h-52" />
                             <p className="text-sm font-bold uppercase tracking-wider">
                                 {tx.merchant_name || 'BeanVoyage'}
                                 {tx.merchant_city ? ` · ${tx.merchant_city}` : ''}
                             </p>
-                            <p className="text-xs font-mono text-gray-700">
-                                Nominal Terkunci: <span className="font-bold">{formatRupiah(checkoutResult.total_amount)}</span>
+                            <p className="text-xs font-mono text-gray-800">
+                                Total Pembayaran: <span className="font-bold">{formatRupiah(checkoutResult.total_amount)}</span>
                             </p>
-                            <p className="text-[10px] text-gray-500 uppercase tracking-wider">
-                                {tx.scannable_qris
-                                    ? 'QRIS Dinamis EMVCo (CRC-16 Valid)'
-                                    : `Scan QRIS (${tx.provider})`}
+                            <p className="text-[11px] text-gray-500 leading-relaxed pt-1">
+                                Pindai dengan DANA, GoPay, OVO, ShopeePay, atau aplikasi Mobile Banking Anda.
                             </p>
-                            {tx.midtrans_qr_code_url && (
-                                <a
-                                    href={tx.midtrans_qr_code_url}
-                                    target="_blank"
-                                    rel="noreferrer"
-                                    className="text-[10px] text-sky-700 underline pt-1"
-                                >
-                                    Buka URL QR Midtrans Sandbox Simulator
-                                </a>
-                            )}
                         </div>
                     )}
 
                     {tx.va_number && (
                         <div className="bg-[#1a1608] border border-[#D4AF37]/60 p-5 rounded-sm text-center">
                             <p className="text-xs uppercase tracking-widest text-gray-400">
-                                Virtual Account {(tx.bank || bankCode).toUpperCase()}
+                                Nomor Virtual Account {(tx.bank || bankCode).toUpperCase()}
                             </p>
                             <p className="font-mono text-2xl text-[#D4AF37] font-bold mt-1">
                                 {tx.va_number}
@@ -318,7 +309,7 @@ function CheckoutContent() {
                             rel="noreferrer"
                             className="block text-center bg-sky-700 hover:bg-sky-600 text-white py-3 rounded-sm text-xs font-bold uppercase tracking-widest"
                         >
-                            Buka Simulasi GoPay Sandbox →
+                            Lanjutkan Pembayaran GoPay →
                         </a>
                     )}
 
@@ -329,7 +320,7 @@ function CheckoutContent() {
                             className="flex-1 border border-[#D4AF37] text-[#D4AF37] hover:bg-[#D4AF37]/10 py-3.5 text-xs font-bold uppercase tracking-widest flex items-center justify-center gap-2 cursor-pointer"
                         >
                             <RefreshCw className={`w-3.5 h-3.5 ${checkingStatus ? 'animate-spin' : ''}`} />
-                            Cek Status Midtrans
+                            Periksa Status Pembayaran
                         </button>
                         <button
                             onClick={() => router.push('/dashboard')}
@@ -365,11 +356,11 @@ function CheckoutContent() {
                     )}
 
                     <div className="space-y-6">
-                        {/* Region Search (Biteship / Emsifa) */}
+                        {/* Region Search */}
                         <div className="bg-[#141414] p-5 border border-[#333] rounded-sm space-y-3">
                             <div className="flex items-center justify-between">
                                 <label className="text-xs font-bold uppercase tracking-widest text-gray-400 flex items-center gap-2">
-                                    <Truck className="w-4 h-4 text-[#D4AF37]" /> Tujuan Wilayah ({areaProvider})
+                                    <Truck className="w-4 h-4 text-[#D4AF37]" /> Tujuan Pengiriman
                                 </label>
                             </div>
                             <div className="flex gap-2">
@@ -424,7 +415,7 @@ function CheckoutContent() {
                         <div className="bg-[#1a1a1a]/50 p-6 border border-[#333] rounded-sm flex flex-col gap-3">
                             <div className="flex items-center justify-between">
                                 <h3 className="text-gray-400 text-xs font-bold uppercase tracking-widest">
-                                    Layanan Ekspedisi ({ratesProvider})
+                                    Layanan Ekspedisi
                                 </h3>
                                 {loadingRates && <span className="text-[10px] text-[#D4AF37]">Menghitung...</span>}
                             </div>
@@ -447,22 +438,22 @@ function CheckoutContent() {
                             </select>
                         </div>
 
-                        {/* Payment Methods (Midtrans Sandbox) */}
+                        {/* Payment Methods */}
                         <div className="bg-[#1a1a1a]/50 p-6 border border-[#333] rounded-sm flex flex-col gap-3">
                             <div className="flex items-center justify-between mb-1">
                                 <h3 className="text-gray-400 text-xs font-bold uppercase tracking-widest">
                                     Metode Pembayaran
                                 </h3>
-                                <span className="text-[10px] font-mono text-emerald-400 flex items-center gap-1">
+                                <span className="text-[10px] text-emerald-400 flex items-center gap-1">
                                     <ShieldCheck className="w-3.5 h-3.5" />
-                                    {midtransConfigured ? 'Midtrans Live Sandbox' : 'Midtrans Mode Simulasi'}
+                                    Pembayaran Aman
                                 </span>
                             </div>
 
                             {[
-                                { id: 'qris', label: 'QRIS (Midtrans Core API Sandbox)' },
+                                { id: 'qris', label: 'QRIS (Scan Semua Bank & e-Wallet)' },
                                 { id: 'bank_transfer', label: 'Transfer Bank (Virtual Account BCA / BNI / BRI)' },
-                                { id: 'gopay', label: 'GoPay / E-Wallet Sandbox' },
+                                { id: 'gopay', label: 'GoPay / E-Wallet' },
                                 { id: 'cod', label: 'Cash on Delivery (COD)' },
                             ].map((method) => (
                                 <div
@@ -556,10 +547,10 @@ function CheckoutContent() {
                         disabled={isProcessing}
                         className="w-full bg-[#D4AF37] hover:bg-[#b5952f] text-black py-4 font-bold uppercase tracking-widest transition-all disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
                     >
-                        {isProcessing ? 'Memproses via POST /api/checkout...' : 'Proses Pembayaran'}
+                        {isProcessing ? 'Memproses Pembayaran...' : 'Proses Pembayaran'}
                     </button>
                     <p className="text-center text-gray-500 text-[10px] mt-4 uppercase tracking-widest">
-                        POST /api/checkout · {paymentMethod.replace('_', ' ').toUpperCase()}
+                        Pembayaran Terenkripsi · {paymentMethod.replace('_', ' ').toUpperCase()}
                     </p>
                 </div>
             </div>

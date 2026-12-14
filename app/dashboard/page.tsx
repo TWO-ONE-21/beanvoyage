@@ -390,18 +390,27 @@ export default function DashboardPage() {
                                         )}
                                     </div>
                                     {trackingInfo && (
-                                        <div className="mt-4 bg-[#080808] border border-gray-800 p-4 rounded-sm">
-                                            <div className="flex items-center justify-between mb-2">
-                                                <span className="text-[10px] font-mono uppercase tracking-widest text-[#D4AF37]">
-                                                    Status Biteship Tracking API
+                                        <div className="mt-4 bg-[#080808] border border-gray-800 p-4 rounded-sm space-y-2">
+                                            <div className="flex items-center justify-between">
+                                                <span className="text-[10px] font-bold uppercase tracking-widest text-[#D4AF37]">
+                                                    Status Pelacakan Pengiriman
                                                 </span>
                                                 <button onClick={() => setTrackingInfo(null)} className="text-xs text-gray-500 hover:text-white cursor-pointer">
                                                     Tutup
                                                 </button>
                                             </div>
-                                            <pre className="text-[11px] font-mono text-emerald-200 overflow-x-auto max-h-40 whitespace-pre-wrap">
-                                                {JSON.stringify(trackingInfo, null, 2)}
-                                            </pre>
+                                            <p className="text-xs text-white">
+                                                Resi: <span className="font-mono text-[#D4AF37]">{String(trackingInfo.waybill_id || lastShipment?.nomor_resi || '-')}</span>
+                                            </p>
+                                            {Array.isArray(trackingInfo.history) && trackingInfo.history.length > 0 && (
+                                                <div className="space-y-1.5 pt-1 border-t border-gray-800">
+                                                    {(trackingInfo.history as Array<{ note?: string; status?: string }>).slice(0, 3).map((item, idx) => (
+                                                        <p key={idx} className="text-xs text-gray-300">
+                                                            • {item.note || item.status}
+                                                        </p>
+                                                    ))}
+                                                </div>
+                                            )}
                                         </div>
                                     )}
                                 </div>

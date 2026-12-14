@@ -42,10 +42,13 @@ export default function RegisterPage() {
         setLoading(true);
         setError('');
 
+        const cleanEmail = formData.email.trim();
+        const cleanFullName = formData.fullName.trim();
+
         try {
             // 1. Sign Up
             const { data: authData, error: authError } = await supabase.auth.signUp({
-                email: formData.email,
+                email: cleanEmail,
                 password: formData.password,
             });
 
@@ -62,8 +65,8 @@ export default function RegisterPage() {
                         Authorization: `Bearer ${authData.session.access_token}`,
                     },
                     body: JSON.stringify({
-                        fullName: formData.fullName,
-                        email: formData.email,
+                        fullName: cleanFullName,
+                        email: cleanEmail,
                         guestPreference,
                     }),
                 });

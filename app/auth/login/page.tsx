@@ -19,10 +19,12 @@ export default function LoginPage() {
         setLoading(true);
         setErrorMsg(null);
 
+        const cleanEmail = email.trim();
+
         try {
             // 1. Perform Login
             const { data: { user, session }, error } = await supabase.auth.signInWithPassword({
-                email,
+                email: cleanEmail,
                 password,
             });
 

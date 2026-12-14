@@ -126,7 +126,7 @@ export default function AdminPage() {
                 <div>
                     <h1 className="font-serif text-3xl text-[#D4AF37]">BeanVoyage Admin</h1>
                     <p className="text-gray-500 text-xs tracking-widest uppercase mt-1">
-                        LOGISTIK & PENGIRIMAN (REST API)
+                        LOGISTIK &amp; PENGIRIMAN
                     </p>
                 </div>
 
@@ -315,7 +315,7 @@ export default function AdminPage() {
                         <div className="flex items-center justify-between border-b border-gray-800 pb-3">
                             <div>
                                 <p className="text-[10px] uppercase tracking-widest text-[#D4AF37]">
-                                    Biteship Logistics Tracking API
+                                    Pelacakan Pengiriman Ekspedisi
                                 </p>
                                 <h3 className="font-mono text-sm text-white">{trackingWaybill}</h3>
                             </div>

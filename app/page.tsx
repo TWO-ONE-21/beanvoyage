@@ -64,9 +64,9 @@ export default function Home() {
         <div>
           <Link
             href="/api-docs"
-            className="text-[10px] uppercase tracking-[0.25em] text-white/50 hover:text-[#D4AF37] transition-colors font-mono"
+            className="text-[10px] uppercase tracking-[0.2em] text-white/25 hover:text-[#D4AF37] transition-colors font-sans"
           >
-            [ RESTful API Explorer / Dokumentasi API ]
+            Dokumentasi API
           </Link>
         </div>
       </div>
